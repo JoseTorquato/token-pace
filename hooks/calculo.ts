@@ -418,14 +418,14 @@ const COMPLEXAS = new RegExp(
 )
 
 /** Olha a mensagem e diz se é tarefa simples (cabe num modelo leve), complexa ou nenhuma das duas. */
-export function avaliarTarefa(texto: string): { tipo: 'simples' | 'complexa' | 'neutra'; motivo: string } {
+export function avaliarTarefa(texto: string): { tipo: 'simples' | 'complexa' | 'neutra'; motivo: string; chave?: Motivo } {
   const t = texto.trim()
   if (t.length < 15) return { tipo: 'neutra', motivo: '' }
   const c = COMPLEXAS.exec(t)
   if (c || t.includes('```') || t.length > 1500) {
     return { tipo: 'complexa', motivo: c ? c[0].toLowerCase() : T().motivos.pedidoLongo }
   }
-  if (t.length <= 400) for (const [re, m] of SIMPLES) if (re.test(t)) return { tipo: 'simples', motivo: T().motivos[m] }
+  if (t.length <= 400) for (const [re, m] of SIMPLES) if (re.test(t)) return { tipo: 'simples', motivo: T().motivos[m], chave: m }
   return { tipo: 'neutra', motivo: '' }
 }
 
@@ -517,4 +517,19 @@ export function limiteCompactar(arg: string): number | 'off' | null {
   if (['off', '0', 'desligar', 'desligado', 'apagar', 'apagado', 'nao', 'não', 'no'].includes(a)) return 'off'
   const n = Number(a)
   return Number.isInteger(n) && n >= 40 && n <= 90 ? n : null
+}
+
+/** Qual subagente barato faz a tarefa: Haiku para o mecânico, Sonnet quando o texto pede qualidade. */
+export function modeloDoSubagente(chave: Motivo | undefined): 'haiku' | 'sonnet' {
+  return chave === 'resumo' || chave === 'reescrever' || chave === 'revisao' ? 'sonnet' : 'haiku'
+}
+
+/** A instrução que o modelo principal recebe quando a pessoa escolhe o subagente. */
+export function instrucaoSubagente(modelo: 'haiku' | 'sonnet'): string {
+  return [
+    `token-pace: the user chose to run this request in a cheap subagent to save quota.`,
+    `Use the Agent tool with model "${modelo}" (subagent_type "general-purpose") for the whole task.`,
+    `The subagent cannot see this conversation: put in its prompt the full text and every detail it needs.`,
+    `Do not do the task yourself; reply to the user with the subagent's result, without extra commentary.`,
+  ].join(' ')
 }

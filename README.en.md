@@ -91,6 +91,7 @@ At most one per turn, with whatever can block your work first. Each one shows up
 When your message looks simple (translation, summary, caption, title, formatting, quick question, git) and you're on Opus, the mod asks before sending whether you want Sonnet to answer:
 
 - **Use Sonnet for this**: only this answer goes to Sonnet. `/model` stays the same.
+- **Haiku subagent** (or Sonnet, for summaries and proofreading): Claude hands the task, with the full text, to a cheap subagent that doesn't re-read the conversation. In a long conversation it's the cheapest option and comes first.
 - **Keep**: stays on the current model.
 - **Don't ask today**: the question won't come back that day.
 

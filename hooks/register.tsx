@@ -19,10 +19,12 @@ import {
   graficoContexto,
   horaLocal,
   idioma,
+  instrucaoSubagente,
   lerPedaco,
   letraMascara,
   limiteCompactar,
   meioDia,
+  modeloDoSubagente,
   nomeCategoria,
   nomeModelo,
   nomeProjeto,
@@ -442,28 +444,31 @@ async function darDica($: EngineInterface, leitura: Leitura, ctx: Contexto | nul
   if (d.nivel === 'alerta') $.ui.toast(d.texto)
 }
 
-/** Tarefa simples no modelo caro? Pergunta. Tarefa complexa no Haiku? Avisa. */
-async function perguntarModelo($: EngineInterface, texto: string) {
-  if ((await usarIdioma($)).modo === 'desligado') return
+/**
+ * Tarefa simples no modelo caro? Pergunta. Tarefa complexa no Haiku? Avisa.
+ * Devolve a instrução para o modelo principal quando a pessoa escolhe o subagente.
+ */
+async function perguntarModelo($: EngineInterface, texto: string): Promise<string | null> {
+  if ((await usarIdioma($)).modo === 'desligado') return null
   const t = T()
   const av = avaliarTarefa(texto)
-  if (av.tipo === 'neutra') return
+  if (av.tipo === 'neutra') return null
   const modelo = nomeModelo(await $.session.model())
   const agora = await $.clock.now()
   const diario = await lerDiario($, diaLocal(agora))
 
   if (av.tipo === 'complexa' && modelo === 'haiku') {
-    if (est.dadasSessao.has('haiku')) return
+    if (est.dadasSessao.has('haiku')) return null
     est.dadasSessao.add('haiku')
     await update($, dicaA, () => ({ texto: t.haikuPesado(av.motivo), nivel: 'info' as const }))
-    return
+    return null
   }
 
   const caro = modelo === 'opus' || modelo === 'fable'
-  if (av.tipo !== 'simples' || !caro) return
-  if (diario.avisos.includes(`naoperguntar:${diario.dia}`)) return
+  if (av.tipo !== 'simples' || !caro) return null
+  if (diario.avisos.includes(`naoperguntar:${diario.dia}`)) return null
   // Quem escolheu manter o modelo não é perguntado de novo por 15 minutos.
-  if (agora - est.ultimaPergunta < 15 * 60 * 1000) return
+  if (agora - est.ultimaPergunta < 15 * 60 * 1000) return null
 
   // A escolha é sempre da pessoa. Numa conversa grande, trocar relê tudo sem
   // cache e costuma sair mais caro: a pergunta diz isso e o padrão é manter.
@@ -471,15 +476,22 @@ async function perguntarModelo($: EngineInterface, texto: string) {
   const ctxTok = l?.ctxTokens ?? 0
   const grande = ctxTok > 60000
   const usarSonnet = grande ? t.opSonnetMesmoAssim : t.opSonnet
+  const sub = modeloDoSubagente(av.chave)
+  const usarSubagente = t.opSubagente(sub)
+  // Conversa grande: o subagente é o mais barato. Pequena: trocar a resposta é simples e barato.
   const opcoes = grande
-    ? [t.opManterBarato(modelo), usarSonnet, t.opNaoPerguntar]
-    : [usarSonnet, t.opManter(modelo), t.opNaoPerguntar]
+    ? [usarSubagente, t.opManter(modelo), usarSonnet, t.opNaoPerguntar]
+    : [usarSonnet, usarSubagente, t.opManter(modelo), t.opNaoPerguntar]
   const resposta = await $.ui
     .ask(grande ? t.perguntaGrande(av.motivo, modelo, fmt(ctxTok)) : t.pergunta(av.motivo, modelo), {
       header: t.cabecalhoPergunta,
       options: opcoes,
     })
     .catch(() => '')
+  if (resposta === usarSubagente) {
+    await update($, dicaA, () => ({ texto: t.vaiProSubagente(sub), nivel: 'info' as const }))
+    return instrucaoSubagente(sub)
+  }
   if (resposta === usarSonnet) {
     est.trocaPendente = true
     await update($, dicaA, () => ({ texto: t.vemDoSonnet, nivel: 'info' as const }))
@@ -489,6 +501,7 @@ async function perguntarModelo($: EngineInterface, texto: string) {
   } else {
     est.ultimaPergunta = agora
   }
+  return null
 }
 
 /** Depois de uma pausa maior que a validade do cache, avisa antes da próxima mensagem. */
@@ -650,8 +663,9 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     await update($, dicaA, () => null)
     if (e.command || e.isMeta || e.turnId !== undefined) return next(e)
-    await perguntarModelo($, e.text)
-    return next(e)
+    const instrucao = await perguntarModelo($, e.text)
+    // Escolheu o subagente: o modelo principal recebe a instrução de delegar.
+    return instrucao ? next({ ...e, context: [...(e.context ?? []), instrucao] }) : next(e)
   }).catch(($, e, next) => next(e))
 
   on('turn.start', ($, e, next) => {

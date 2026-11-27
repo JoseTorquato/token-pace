@@ -135,6 +135,8 @@ type Dicionario = {
   perguntaGrande: (motivo: string, modelo: string, tokens: string) => string
   opManterBarato: (modelo: string) => string
   opSonnetMesmoAssim: string
+  opSubagente: (modelo: string) => string
+  vaiProSubagente: (modelo: string) => string
   pergunta: (motivo: string, modelo: string) => string
   cabecalhoPergunta: string
   opSonnet: string
@@ -277,10 +279,12 @@ const pt: Dicionario = {
   dBomDiaCabe: o => ` Para chegar lá, hoje cabem ~${o}.`,
   haikuPesado: m => `Isso parece trabalho pesado (${m}) e você está no Haiku. Ele pode errar e o retrabalho sai mais caro: /model sonnet.`,
   perguntaGrande: (m, mod, t) =>
-    `Tarefa simples (${m}), mas esta conversa já tem ${t} tokens: trocar agora relê tudo sem cache e costuma sair mais caro nesta mensagem. O mais barato para coisas assim é uma sessão nova no Sonnet. Responder esta com o Sonnet mesmo assim?`,
+    `Tarefa simples (${m}), mas esta conversa já tem ${t} tokens. O mais barato é um subagente: ele recebe só o necessário, sem reler a conversa. Trocar o modelo desta resposta relê tudo sem cache e costuma sair mais caro.`,
   opManterBarato: m => `Manter ${m} (mais barato aqui)`,
   opSonnetMesmoAssim: 'Usar Sonnet mesmo assim',
-  pergunta: (m, mod) => `Parece uma tarefa simples (${m}). Responder esta mensagem com o Sonnet? Gasta bem menos cota que o ${mod}.`,
+  opSubagente: m => `Subagente ${m} (não relê a conversa)`,
+  vaiProSubagente: m => `Esta tarefa vai para um subagente ${m}: ele recebe só o necessário, sem reler a conversa.`,
+  pergunta: (m, mod) => `Parece uma tarefa simples (${m}). Fazer com um modelo mais barato? O ${mod} gasta bem mais cota.`,
   cabecalhoPergunta: 'Modelo',
   opSonnet: 'Usar Sonnet nesta',
   opManter: m => `Manter ${m}`,
@@ -434,10 +438,12 @@ const en: Dicionario = {
   dBomDiaCabe: o => ` To make it, today's budget is ~${o}.`,
   haikuPesado: m => `This looks like heavy work (${m}) and you're on Haiku. It may get it wrong and the rework costs more: /model sonnet.`,
   perguntaGrande: (m, mod, t) =>
-    `Simple task (${m}), but this conversation already holds ${t} tokens: switching now re-reads it all without cache and usually costs more for this message. The cheapest for things like this is a new session on Sonnet. Answer this one with Sonnet anyway?`,
+    `Simple task (${m}), but this conversation already holds ${t} tokens. The cheapest is a subagent: it gets only what it needs, without re-reading the conversation. Switching this answer's model re-reads it all without cache and usually costs more.`,
   opManterBarato: m => `Keep ${m} (cheaper here)`,
   opSonnetMesmoAssim: 'Use Sonnet anyway',
-  pergunta: (m, mod) => `This looks like a simple task (${m}). Answer this message with Sonnet? It uses far less quota than ${mod}.`,
+  opSubagente: m => `${m[0]?.toUpperCase() ?? ''}${m.slice(1)} subagent (doesn't re-read the chat)`,
+  vaiProSubagente: m => `This task goes to a ${m} subagent: it gets only what it needs, without re-reading the conversation.`,
+  pergunta: (m, mod) => `This looks like a simple task (${m}). Do it with a cheaper model? ${mod} uses far more quota.`,
   cabecalhoPergunta: 'Model',
   opSonnet: 'Use Sonnet for this',
   opManter: m => `Keep ${m}`,
@@ -591,10 +597,12 @@ const es: Dicionario = {
   dBomDiaCabe: o => ` Para llegar, hoy caben ~${o}.`,
   haikuPesado: m => `Esto parece trabajo pesado (${m}) y estás en Haiku. Puede equivocarse y rehacerlo cuesta más: /model sonnet.`,
   perguntaGrande: (m, mod, t) =>
-    `Tarea simple (${m}), pero esta conversación ya tiene ${t} tokens: cambiar ahora relee todo sin caché y suele salir más caro en este mensaje. Lo más barato para esto es una sesión nueva en Sonnet. ¿Responder esta con Sonnet de todos modos?`,
+    `Tarea simple (${m}), pero esta conversación ya tiene ${t} tokens. Lo más barato es un subagente: recibe solo lo necesario, sin releer la conversación. Cambiar el modelo de esta respuesta relee todo sin caché y suele salir más caro.`,
   opManterBarato: m => `Mantener ${m} (más barato aquí)`,
   opSonnetMesmoAssim: 'Usar Sonnet de todos modos',
-  pergunta: (m, mod) => `Parece una tarea simple (${m}). ¿Responder este mensaje con Sonnet? Gasta mucha menos cuota que ${mod}.`,
+  opSubagente: m => `Subagente ${m} (no relee la conversación)`,
+  vaiProSubagente: m => `Esta tarea va a un subagente ${m}: recibe solo lo necesario, sin releer la conversación.`,
+  pergunta: (m, mod) => `Parece una tarea simple (${m}). ¿Hacerla con un modelo más barato? ${mod} gasta mucha más cuota.`,
   cabecalhoPergunta: 'Modelo',
   opSonnet: 'Usar Sonnet en esta',
   opManter: m => `Mantener ${m}`,

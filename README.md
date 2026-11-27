@@ -89,6 +89,7 @@ No máximo uma por turno, com o que pode travar o trabalho primeiro. Cada uma ap
 Quando a mensagem parece simples (tradução, resumo, legenda, título, formatação, pergunta rápida, git) e você está no Opus, o mod pergunta antes de enviar se quer responder com o Sonnet. As opções são três:
 
 - **Usar Sonnet nesta**: só essa resposta vai para o Sonnet. O `/model` continua o mesmo.
+- **Subagente Haiku** (ou Sonnet, para resumo e revisão de texto): o Claude passa a tarefa, com o texto completo, a um subagente barato que não relê a conversa. Numa conversa grande, é a opção mais barata e vem primeiro.
 - **Manter**: segue no modelo atual.
 - **Não perguntar hoje**: a pergunta não volta mais naquele dia.
 
