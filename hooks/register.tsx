@@ -4,6 +4,7 @@ import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 import type { Contexto, DiaUso, Etapa, Leitura, Modo, PontoCtx, Prefs, Projetos, Subagente, Vista } from '../types'
 import {
   avaliarTarefa,
+  cacheFrio,
   corContexto,
   cortar,
   corJanela,
@@ -11,6 +12,7 @@ import {
   definirIdioma,
   diaDaSemana,
   diaLocal,
+  duracao,
   escolherDica,
   fmt,
   fmtPct,
@@ -19,6 +21,7 @@ import {
   idioma,
   lerPedaco,
   letraMascara,
+  limiteCompactar,
   meioDia,
   nomeCategoria,
   nomeModelo,
@@ -50,12 +53,12 @@ const semanaA = atom({ plugin: 'token-pace', key: 'semana' } as const, [], { sha
 const contextoA = atom({ plugin: 'token-pace', key: 'contexto' } as const, null, { shape: 'contexto-1' })
 const dicaA = atom({ plugin: 'token-pace', key: 'dica' } as const, null, { shape: 'dica-1' })
 const historicoA = atom({ plugin: 'token-pace', key: 'historico' } as const, [], { shape: 'hist-1' })
-const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false, idioma: 'auto', ocultar: false }
-const prefsA = atom({ plugin: 'token-pace', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-3' })
+const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false, idioma: 'auto', ocultar: false, compactarEm: null }
+const prefsA = atom({ plugin: 'token-pace', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-4' })
 const projetosA = atom({ plugin: 'token-pace', key: 'projetos' } as const, { desde: '', lista: [] }, { shape: 'proj-1' })
 const vistaA = atom({ plugin: 'token-pace', key: 'vista' } as const, 'painel' as Vista, { shape: 'vista-1' })
 
-/** O que a pessoa pode digitar depois de /uso, nos três idiomas. */
+/** O que vem depois de /pace. O oficial é em inglês; os apelidos em pt e es continuam valendo. */
 const MODOS: Record<string, Modo> = {
   completo: 'completo',
   completa: 'completo',
@@ -79,6 +82,7 @@ const SOLTAR = ['soltar', 'unpin']
 const PALAVRA_IDIOMA = ['idioma', 'language', 'lang', 'lingua', 'língua']
 const AJUDA = ['ajuda', 'help', 'ayuda', '?']
 const LEGENDA = ['legenda', 'legend', 'leyenda']
+const COMPACTAR = ['compactar', 'compact', 'autocompact', 'auto-compact']
 const OCULTAR = ['ocultar', 'hide', 'mask', 'mascarar', 'esconder', 'mostrar', 'show']
 
 /** O índice incremental dos JSONL, guardado em $.store entre sessões. */
@@ -103,7 +107,7 @@ const COR_MODELO: Record<string, string> = {
 const corModelo = (m: string) => COR_MODELO[m] ?? 'subtle'
 
 // Configuração e estado do módulo: recomeçam a cada reload.
-const cfg = { diasHistorico: 8, fimDeSemana: false, idiomaSistema: 'pt' as Idioma }
+const cfg = { historyDays: 8, workWeekends: false, idiomaSistema: 'pt' as Idioma }
 const est = {
   ferramentasNoTurno: 0,
   nEtapa: 0,
@@ -121,6 +125,13 @@ const est = {
   ultimaPergunta: 0,
   /** Início da janela semanal da cota (ms), quando a API já informou. */
   inicioJanela: null as number | null,
+  /** Quando a conversa principal teve a última resposta (ms). */
+  ultimaResposta: null as number | null,
+  /** Validade do cache que a última resposta gravou: 5 min ou 1 h. */
+  validadeCache: null as number | null,
+  avisouCacheFrio: false,
+  compactando: false,
+  ultimaCompactacao: 0,
 }
 
 /** Põe em uso o idioma escolhido (ou o do sistema, em "auto"). */
@@ -167,7 +178,14 @@ async function lerPrefs($: EngineInterface): Promise<Prefs> {
   const v = (await $.store.get('prefs')) as Partial<Prefs> | undefined
   const modo = v?.modo && Object.values(MODOS).includes(v.modo) ? v.modo : PREFS_PADRAO.modo
   const escolhido = v?.idioma ? idiomaDoArgumento(v.idioma) : null
-  return { modo, painelFixo: v?.painelFixo === true, idioma: escolhido ?? 'auto', ocultar: v?.ocultar === true }
+  const lim = typeof v?.compactarEm === 'number' ? limiteCompactar(String(v.compactarEm)) : null
+  return {
+    modo,
+    painelFixo: v?.painelFixo === true,
+    idioma: escolhido ?? 'auto',
+    ocultar: v?.ocultar === true,
+    compactarEm: typeof lim === 'number' ? lim : null,
+  }
 }
 
 async function mudarPrefs($: EngineInterface, muda: (p: Prefs) => Prefs): Promise<Prefs> {
@@ -232,7 +250,7 @@ async function varrer($: EngineInterface) {
   est.varrendo = true
   try {
     const agora = await $.clock.now()
-    const desde = agora - cfg.diasHistorico * DIA_MS
+    const desde = agora - cfg.historyDays * DIA_MS
     const indice = await lerIndice($)
     const hoje = diaLocal(agora)
     const home = await pastaPessoal($)
@@ -312,7 +330,7 @@ async function atualizarAoVivo($: EngineInterface): Promise<Leitura> {
     const reset = semana.resetsAt ? Date.parse(semana.resetsAt) : NaN
     if (Number.isFinite(reset)) {
       est.inicioJanela = reset - 7 * DIA_MS
-      const o = orcamentoDoDia(diario.inicioPct, agora, reset, cfg.fimDeSemana)
+      const o = orcamentoDoDia(diario.inicioPct, agora, reset, cfg.workWeekends)
       orcamentoHoje = o.orcamento
       diasUteis = o.dias
     }
@@ -327,7 +345,7 @@ async function atualizarAoVivo($: EngineInterface): Promise<Leitura> {
     cincoHorasReset: cinco?.resetsAt ?? null,
     semanaPct: semana?.percentUsed ?? null,
     semanaReset: semana?.resetsAt ?? null,
-    acabaEm: semana ? preverFim(semana.percentUsed, semana.resetsAt ?? null, agora, cfg.fimDeSemana) : null,
+    acabaEm: semana ? preverFim(semana.percentUsed, semana.resetsAt ?? null, agora, cfg.workWeekends) : null,
     hojeInicioPct: semana ? diario.inicioPct : null,
     orcamentoHoje,
     diasUteis,
@@ -470,6 +488,45 @@ async function perguntarModelo($: EngineInterface, texto: string) {
   }
 }
 
+/** Depois de uma pausa maior que a validade do cache, avisa antes da próxima mensagem. */
+async function verificarCacheFrio($: EngineInterface) {
+  if (est.avisouCacheFrio) return
+  const prefs = await usarIdioma($)
+  if (prefs.modo === 'desligado') return
+  const l = await read($, leituraA)
+  const agora = await $.clock.now()
+  if (!cacheFrio(agora, est.ultimaResposta, est.validadeCache, l?.ctxTokens ?? null)) return
+  est.avisouCacheFrio = true
+  const pausa = duracao(agora - (est.ultimaResposta ?? agora))
+  await update($, dicaA, () => ({ texto: T().dCacheFrio(pausa, fmt(l?.ctxTokens ?? 0)), nivel: 'info' as const }))
+}
+
+/** Compactação automática, quando a pessoa ligou e o contexto passou do limite. */
+async function compactarSePreciso($: EngineInterface, leitura: Leitura) {
+  const prefs = await usarIdioma($)
+  const limite = prefs.compactarEm
+  const agora = await $.clock.now()
+  if (limite === null || leitura.ctxPct === null || leitura.ctxPct < limite) return
+  if (est.compactando || agora - est.ultimaCompactacao < 10 * 60 * 1000) return
+  est.compactando = true
+  est.ultimaCompactacao = agora
+  $.ui.toast(T().compactando(leitura.ctxPct, limite))
+  // Depois que o turno fecha, para não compactar no meio dele.
+  $.clock.after(500, async () => {
+    try {
+      const r = await $.session.compact()
+      if (r.messages && r.tokensBefore !== undefined && r.tokensAfter !== undefined) {
+        $.ui.toast(T().compactou(fmt(r.tokensBefore), fmt(r.tokensAfter)))
+      }
+    } catch (erro) {
+      $.ui.log(`token-pace: auto-compact failed: ${String(erro).slice(0, 200)}`)
+    } finally {
+      est.compactando = false
+      await atualizarAoVivo($).catch(() => undefined)
+    }
+  })
+}
+
 // ---------- Desenho ----------
 
 function corDaCelula(c: Celula): { color?: string; dimColor?: boolean } {
@@ -509,8 +566,8 @@ async function detectarIdioma($: EngineInterface): Promise<Idioma> {
 }
 
 export const register: Register = (on, options) => {
-  cfg.diasHistorico = Math.max(1, Math.min(60, Number(options.diasHistorico ?? 8)))
-  cfg.fimDeSemana = options.trabalhaFimDeSemana === true
+  cfg.historyDays = Math.max(1, Math.min(60, Number(options.historyDays ?? 8)))
+  cfg.workWeekends = options.workWeekends === true
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -518,7 +575,7 @@ export const register: Register = (on, options) => {
     const prefs = await lerPrefs($)
     await update($, prefsA, () => prefs)
     aplicarIdioma(prefs)
-    await $.command.register({ name: 'uso', description: T().descricaoComando, argumentHint: T().dicaArgumentos })
+    await $.command.register({ name: 'pace', description: T().descricaoComando, argumentHint: T().dicaArgumentos })
     if (prefs.painelFixo) void abrirPainel($).catch(() => undefined)
     if ((await $.store.get('boasVindas')) !== true) {
       await $.store.set('boasVindas', true)
@@ -529,11 +586,15 @@ export const register: Register = (on, options) => {
     await atualizarAoVivo($).catch(() => undefined)
     $.clock.after(4000, () => varrer($))
     $.clock.every(10 * 60 * 1000, () => varrer($))
-    $.clock.every(15 * 1000, () => atualizarAoVivo($).catch(() => undefined))
+    $.clock.every(15 * 1000, () =>
+      atualizarAoVivo($)
+        .then(() => verificarCacheFrio($))
+        .catch(() => undefined),
+    )
     return r
   })
 
-  on('command.run', { command: 'uso' }, async ($, e) => {
+  on('command.run', { command: 'pace' }, async ($, e) => {
     await usarIdioma($)
     const [primeira = '', ...resto] = e.args.trim().toLowerCase().split(/\s+/)
     const modo = MODOS[primeira]
@@ -547,6 +608,12 @@ export const register: Register = (on, options) => {
       if (escolhido === null) return { text: T().ajuda }
       await mudarPrefs($, p => ({ ...p, idioma: escolhido }))
       return { text: escolhido === 'auto' ? T().idiomaAuto : T().idiomaDefinido }
+    }
+    if (COMPACTAR.includes(primeira)) {
+      const lim = limiteCompactar(resto.join(' '))
+      if (lim === null) return { text: T().autoInvalido }
+      const p = await mudarPrefs($, atual => ({ ...atual, compactarEm: lim === 'off' ? null : lim }))
+      return { text: p.compactarEm === null ? T().autoDesligado : T().autoLigado(p.compactarEm) }
     }
     if (LEGENDA.includes(primeira)) {
       await update($, vistaA, () => 'legenda' as Vista)
@@ -630,6 +697,10 @@ export const register: Register = (on, options) => {
     await update($, etapasA, l => [...l, etapa].slice(-100))
     if (e.agentId !== undefined) return r
     if (est.trocaTurno === e.turnId) est.trocaTurno = null
+    est.ultimaResposta = agora
+    est.avisouCacheFrio = false
+    if ((u.ephemeral_1h_input_tokens ?? 0) > 0) est.validadeCache = 60 * 60 * 1000
+    else if ((u.ephemeral_5m_input_tokens ?? 0) > 0) est.validadeCache = 5 * 60 * 1000
     if (e.isAborted) return r
 
     est.turnosSessao += 1
@@ -643,6 +714,7 @@ export const register: Register = (on, options) => {
     }
     const ctx = await atualizarContexto($).catch(() => null)
     await darDica($, leitura, ctx)
+    await compactarSePreciso($, leitura)
     return r
   })
 
@@ -694,6 +766,7 @@ export const register: Register = (on, options) => {
           )}
           <Text dimColor>{t.contexto} </Text>
           <Text color={corContexto(l.ctxPct)}>{l.ctxPct === null ? '—' : `${l.ctxPct}%`}</Text>
+          {l.ctxTokens !== null && <Text dimColor> · {t.releMsg(fmt(l.ctxTokens))}</Text>}
           {l.modelo !== null && (
             <Box flexDirection="row">
               <Text dimColor> │ {t.modelo} </Text>
@@ -702,7 +775,7 @@ export const register: Register = (on, options) => {
           )}
           <Text dimColor> │ {t.sessao} </Text>
           <Text>{fmt(tokSessao)} tok</Text>
-          <Text dimColor> │ /uso</Text>
+          <Text dimColor> │ /pace</Text>
         </Box>
         {dica !== null && (
           <Text color={dica.nivel === 'alerta' ? 'warning' : 'suggestion'}>
@@ -713,7 +786,7 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // ---------- O painel (/uso) ----------
+  // ---------- O painel (/pace) ----------
 
   on('ui.render', { component: 'Pane', requestId: PAINEL }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -841,6 +914,10 @@ export const register: Register = (on, options) => {
         ),
       ]
       let resta = max - 1
+      if (prefs.compactarEm !== null && resta >= 6) {
+        itens.push(<Text dimColor>{cortar(`${' '.repeat(ROT)}${t.autoLinha(prefs.compactarEm)}`, dentro)}</Text>)
+        resta -= 1
+      }
       const ALT = resta >= 12 ? 6 : resta >= 8 ? 4 : 0
       if (ALT > 0) {
         const pontos = historico.slice(-Math.max(8, dentro - 5)).map(p => p.pct)
@@ -1065,7 +1142,7 @@ export const register: Register = (on, options) => {
         <Button
           key="fixar"
           plain
-          hotkey="f"
+          hotkey="p"
           dimColor={!prefs.painelFixo}
           label={`${prefs.painelFixo ? '■' : '□'} ${t.painelFixo}`}
           onPress={() => mudarPrefs($, p => ({ ...p, painelFixo: !p.painelFixo }))}

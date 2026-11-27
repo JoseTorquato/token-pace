@@ -11,7 +11,10 @@ import {
   fmt,
   graficoContexto,
   lerPedaco,
+  cacheFrio,
+  duracao,
   letraMascara,
+  limiteCompactar,
   nomeProjeto,
   orcamentoDoDia,
   preverFim,
@@ -167,7 +170,7 @@ test('a barra mostra semana, orçamento de hoje, 5h, contexto e a dica', async (
   await ui.unmount()
 })
 
-test('o painel /uso desenha os quatro cartões em toda superfície', async ($, on) => {
+test('o painel /pace desenha os quatro cartões em toda superfície', async ($, on) => {
   semear(on)
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({
@@ -280,7 +283,7 @@ test('terminal largo: o painel vem em duas colunas, sem erro', async ($, on) => 
 const comModo = (on: any, modo: string) =>
   on('state.get', (_: unknown, e: any, next: any) =>
     e.key === 'prefs'
-      ? { value: { value: { shape: 'prefs-3', value: { modo, painelFixo: false, idioma: 'pt', ocultar: false } }, version: 1 } }
+      ? { value: { value: { shape: 'prefs-4', value: { modo, painelFixo: false, idioma: 'pt', ocultar: false, compactarEm: null } }, version: 1 } }
       : e.key === 'leitura'
         ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
         : e.key === 'dica'
@@ -324,7 +327,7 @@ test('o painel tem os controles e um toque troca o modo', async ($, on) => {
   await ui.press({ key: 'modo-dicas' })
   expect((await ui.find({ type: 'Button', key: 'modo-dicas' }))?.props.label).toBe('● só dicas')
   // A escolha fica guardada para as próximas sessões.
-  expect(gravado).toEqual({ modo: 'dicas', painelFixo: false, idioma: 'auto', ocultar: false })
+  expect(gravado).toEqual({ modo: 'dicas', painelFixo: false, idioma: 'auto', ocultar: false, compactarEm: null })
   await ui.unmount()
 })
 
@@ -349,7 +352,7 @@ test('inglês e espanhol: números, dicas e tarefas', async () => {
 test('a barra e o painel em inglês', async ($, on) => {
   on('state.get', (_: unknown, e: any, next: any) =>
     e.key === 'prefs'
-      ? { value: { value: { shape: 'prefs-3', value: { modo: 'completo', painelFixo: false, idioma: 'en', ocultar: false } }, version: 1 } }
+      ? { value: { value: { shape: 'prefs-4', value: { modo: 'completo', painelFixo: false, idioma: 'en', ocultar: false, compactarEm: null } }, version: 1 } }
       : e.key === 'leitura'
         ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
         : next(e),
@@ -405,7 +408,7 @@ const PROJ = { desde: '2026-11-21', lista: [{ nome: 'site-loja', tokens: 600000 
 const comProjetos = (on: any, ocultar: boolean, vista = 'painel') =>
   on('state.get', (_: unknown, e: any, next: any) =>
     e.key === 'prefs'
-      ? { value: { value: { shape: 'prefs-3', value: { modo: 'completo', painelFixo: false, idioma: 'pt', ocultar } }, version: 1 } }
+      ? { value: { value: { shape: 'prefs-4', value: { modo: 'completo', painelFixo: false, idioma: 'pt', ocultar, compactarEm: null } }, version: 1 } }
       : e.key === 'leitura'
         ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
         : e.key === 'projetos'
@@ -446,5 +449,32 @@ test('a legenda explica a marca da meta e as cores', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /LEGENDA/ }))?.text).toContain('LEGENDA')
   expect((await ui.find({ type: 'Text', text: /meta de hoje/ }))?.text).toContain('meta de hoje')
   expect((await ui.find({ type: 'Button', key: 'legenda' }))?.props.label).toBe('← painel')
+  await ui.unmount()
+})
+
+test('cache frio: só depois da validade e com contexto pesado', async () => {
+  const h = 60 * 60 * 1000
+  expect(cacheFrio(10 * h, 8.5 * h, h, 144000)).toBe(true)
+  expect(cacheFrio(10 * h, 9.5 * h, h, 144000)).toBe(false)
+  expect(cacheFrio(10 * h, 9.5 * h, 5 * 60 * 1000, 144000)).toBe(true)
+  expect(cacheFrio(10 * h, 8 * h, h, 5000)).toBe(false) // contexto leve: não vale avisar
+  expect(cacheFrio(10 * h, 8 * h, null, 144000)).toBe(false) // validade desconhecida
+  expect(duracao(45 * 60 * 1000)).toBe('45 min')
+  expect(duracao(90 * 60 * 1000)).toBe('1h30')
+  expect(duracao(2 * h)).toBe('2h')
+})
+
+test('compactar: só 40 a 90, ou off', async () => {
+  expect(limiteCompactar('60')).toBe(60)
+  expect(limiteCompactar('60%')).toBe(60)
+  expect(limiteCompactar('off')).toBe('off')
+  expect(limiteCompactar('20')).toBe(null)
+  expect(limiteCompactar('muito')).toBe(null)
+})
+
+test('a barra mostra quanto cada mensagem relê', async ($, on) => {
+  semear(on)
+  const ui = await $.ui.mount(BANDA)
+  expect((await ui.find({ type: 'Text', text: /relê 144 mil\/msg/ }))?.text).toContain('relê 144 mil/msg')
   await ui.unmount()
 })

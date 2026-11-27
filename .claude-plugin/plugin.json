@@ -1,6 +1,6 @@
 {
   "name": "token-pace",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Cota semanal, orçamento do dia e dicas na hora certa para o Claude Code · Weekly quota pace and timely tips (pt / en / es)",
   "author": {
     "name": "José Torquato"
@@ -8,16 +8,16 @@
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
-    "trabalhaFimDeSemana": {
+    "workWeekends": {
       "type": "boolean",
-      "title": "Contar sábado e domingo como dias de trabalho",
-      "description": "Ligado, o orçamento diário da cota divide o que resta também pelos fins de semana",
+      "title": "Count Saturday and Sunday as workdays",
+      "description": "When on, the daily quota budget also splits what's left over weekends",
       "default": false
     },
-    "diasHistorico": {
+    "historyDays": {
       "type": "number",
-      "title": "Dias de histórico lidos",
-      "description": "Quantos dias para trás o gráfico dos últimos dias lê de ~/.claude/projects",
+      "title": "Days of history to read",
+      "description": "How many days back the charts read from ~/.claude/projects",
       "default": 8
     }
   }

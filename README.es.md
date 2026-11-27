@@ -24,7 +24,7 @@ claude plugin install token-pace --marketplace JoseTorquato/token-pace
 
 En la app de escritorio, donde `/plugin` no funciona: haz clic en + junto a la caja de mensajes, luego en **Plugins**, **Add marketplace** con `JoseTorquato/token-pace` y **Add plugin**.
 
-El idioma sigue el de tu sistema. Para elegir uno: `/uso idioma es` (o `pt`, `en`, `auto`).
+El idioma sigue el de tu sistema. Para elegir uno: `/pace language es` (o `pt`, `en`, `auto`).
 
 **¿Lo instalaste antes como `uso-tokens`?** El mod ahora se llama `token-pace`. Quita el anterior e instala el nuevo:
 
@@ -33,29 +33,30 @@ El idioma sigue el de tu sistema. Para elegir uno: `/uso idioma es` (o `pt`, `en
 /plugin install token-pace --marketplace JoseTorquato/token-pace
 ```
 
-Las preferencias (modo de la barra, idioma) empiezan de cero con el nombre nuevo.
+Las preferencias (modo de la barra, idioma) empiezan de cero con el nombre nuevo, y el comando pasó de `/uso` a `/pace`, con las opciones en inglés.
 
 ## A tu manera
 
 | Comando | Qué hace |
 | --- | --- |
-| `/uso` | Abre el panel; otra vez, lo cierra |
-| `/uso completo` | Barra con los números (cuota, contexto, modelo) y los consejos. Es lo predeterminado |
-| `/uso consejos` | Solo la línea de consejo, cuando hay algo que decir |
-| `/uso apagado` | Sin barra, sin consejos, sin preguntas. `/uso` sigue abriendo el panel |
-| `/uso fijar` | El panel se abre solo en cada sesión (otra vez, lo suelta) |
-| `/uso idioma es` | Cambia el idioma: `pt`, `en`, `es` o `auto` |
-| `/uso leyenda` | Abre la leyenda: qué significa cada símbolo, color y número |
-| `/uso ocultar` | Oculta nombres de proyecto, servidor MCP y subagente ("proyecto A", "servidor 1"), útil para capturas. Otra vez, los muestra |
+| `/pace` | Abre el panel; otra vez, lo cierra |
+| `/pace full` | Barra con los números (cuota, contexto, modelo) y los consejos. Es lo predeterminado |
+| `/pace tips` | Solo la línea de consejo, cuando hay algo que decir |
+| `/pace off` | Sin barra, sin consejos, sin preguntas. `/pace` sigue abriendo el panel |
+| `/pace pin` | El panel se abre solo en cada sesión (otra vez, lo suelta) |
+| `/pace language es` | Cambia el idioma: `pt`, `en`, `es` o `auto` |
+| `/pace compact 60` | El mod ejecuta `/compact` solo cuando el contexto pase del 60% (de 40 a 90). `/pace compact off` lo apaga. Viene apagado |
+| `/pace legend` | Abre la leyenda: qué significa cada símbolo, color y número |
+| `/pace hide` | Oculta nombres de proyecto, servidor MCP y subagente ("proyecto A", "servidor 1"), útil para capturas. Otra vez, los muestra |
 
-Las mismas opciones están arriba en el panel como botones: teclas `1` completa, `2` solo consejos, `3` apagada, `f` panel fijo, `l` idioma, `m` ocultar nombres, `h` leyenda. Tu elección se guarda para las próximas sesiones.
+Las mismas opciones están arriba en el panel como botones: teclas `1` completa, `2` solo consejos, `3` apagada, `p` panel fijo, `l` idioma, `m` ocultar nombres, `h` leyenda. Tu elección se guarda para las próximas sesiones.
 
 ## Qué aparece
 
 **Barra sobre el prompt:**
 
 ```
-semana ███████┃░░░░ 62% · hoy 9% de 15% │ 5h 23% │ contexto 41% │ modelo opus │ sesión 380 mil tok │ /uso
+semana ███████┃░░░░ 62% · hoy 9% de 15% │ 5h 23% │ contexto 41% │ modelo opus │ sesión 380 mil tok │ /pace
 consejo · Contexto al 72%: cada mensaje relee todo y gasta más cuota. ¿Tema nuevo? /clear. ¿Mismo tema? /compact.
 ```
 
@@ -63,7 +64,7 @@ consejo · Contexto al 72%: cada mensaje relee todo y gasta más cuota. ¿Tema n
 - "hoy 9% de 15%" es el presupuesto del día: lo que queda de la cuota dividido entre los días laborables hasta el reinicio.
 - Los colores siguen el ritmo. Verde es al ritmo, amarillo es cerca del presupuesto de hoy y rojo es que lo pasaste o que la cuota no va a alcanzar.
 
-**`/uso`** abre el panel, en cinco partes:
+**`/pace`** abre el panel, en cinco partes:
 
 1. **Tu cuota semanal**: semana, hoy (contra el presupuesto) y la ventana de 5h, con el día y la hora en que se reinicia.
 2. **A dónde fue la semana**: cuánto pesó cada proyecto desde que empezó la ventana de la cuota. Es una estimación por tokens, porque Anthropic no informa la cuota por proyecto.
@@ -80,9 +81,10 @@ Como máximo uno por turno, primero lo que puede frenar tu trabajo. Cada uno apa
 3. "A este paso la cuota semanal se acaba el jueves, antes de reiniciarse"
 4. Presupuesto de hoy agotado
 5. Contexto al 85% y luego al 70%: `/compact` o `/clear`
-6. Servidores MCP cargados y sin uso ocupando contexto
-7. Tres tareas pequeñas seguidas en Opus: `/model sonnet`
-8. Primera respuesta del día: cuánto cabe hoy
+6. Vuelta de una pausa más larga que la vigencia de la caché (5 min o 1 h, según lo que grabó la última respuesta): el próximo mensaje relee todo a precio completo, así que si es otro tema, `/clear` antes
+7. Servidores MCP cargados y sin uso ocupando contexto
+8. Tres tareas pequeñas seguidas en Opus: `/model sonnet`
+9. Primera respuesta del día: cuánto cabe hoy
 
 ## "¿Seguro de este modelo para esta tarea?"
 
@@ -102,5 +104,5 @@ Todo queda en tu máquina y no se envía nada a ningún lado. Fechas y horas usa
 
 En `/config`:
 
-- `trabalhaFimDeSemana`: cuenta sábado y domingo en el presupuesto. Predeterminado: apagado.
-- `diasHistorico`: cuántos días lee el gráfico. Predeterminado: 8.
+- `workWeekends`: cuenta sábado y domingo en el presupuesto. Predeterminado: apagado.
+- `historyDays`: cuántos días lee el gráfico. Predeterminado: 8.

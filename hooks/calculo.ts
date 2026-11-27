@@ -490,3 +490,31 @@ export function letraMascara(i: number): string {
   const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
   return i < 26 ? (letras[i] ?? '?') : `${letras[Math.floor(i / 26) - 1] ?? '?'}${letras[i % 26] ?? '?'}`
 }
+
+// ---------- Cache ----------
+
+/** "45 min", "1h", "2h30". */
+export function duracao(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60000))
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, '0')}`
+}
+
+/**
+ * O cache do contexto provavelmente expirou? Só quando se sabe a validade
+ * (5 min ou 1 h, pelo que a última resposta gravou) e o contexto pesa.
+ */
+export function cacheFrio(agora: number, ultimaResposta: number | null, validade: number | null, ctxTokens: number | null): boolean {
+  if (ultimaResposta === null || validade === null || ctxTokens === null) return false
+  return ctxTokens >= 20000 && agora - ultimaResposta > validade
+}
+
+/** Lê "/pace compact 60": 40 a 90 liga, off/0 desliga; null = entrada inválida. */
+export function limiteCompactar(arg: string): number | 'off' | null {
+  const a = arg.trim().toLowerCase().replace('%', '')
+  if (['off', '0', 'desligar', 'desligado', 'apagar', 'apagado', 'nao', 'não', 'no'].includes(a)) return 'off'
+  const n = Number(a)
+  return Number.isInteger(n) && n >= 40 && n <= 90 ? n : null
+}

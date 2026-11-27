@@ -60,7 +60,7 @@ H += H % 2
 
 TX = {
     'pt': dict(
-        semana='semana', hoje='hoje', de='de', contexto='contexto', modelo='modelo', sessao='sessão', dica='dica',
+        semana='semana', hoje='hoje', de='de', contexto='contexto', modelo='modelo', sessao='sessão', dica='dica', rele='relê',
         mil=' mil', dec=',', titulo_cota='SUA COTA DA SEMANA', titulo_ctx='CONTEXTO · o que cada mensagem relê',
         titulo_sessao='ESTA SESSÃO · tokens por etapa', titulo_dias='ÚLTIMOS 7 DIAS · esta máquina',
         janela='janela de 5h', ocupado='ocupado', libera='libera', meta='meta hoje ┃',
@@ -90,10 +90,10 @@ TX = {
             ('tokens', 'dim', 'entrada + saída + cache escrito; o cache lido fica de fora (é barato)'),
             ('%', 'dim', '"por projeto" é estimativa pelos tokens: a Anthropic não informa a cota por projeto'),
         ],
-        teclas='teclas: 1 2 3 modo da barra · f painel fixo · l idioma · m ocultar nomes · h legenda',
+        teclas='teclas: 1 2 3 modo da barra · p painel fixo · l idioma · m ocultar nomes · h legenda',
     ),
     'en': dict(
-        semana='week', hoje='today', de='of', contexto='context', modelo='model', sessao='session', dica='tip',
+        semana='week', hoje='today', de='of', contexto='context', modelo='model', sessao='session', dica='tip', rele='re-reads',
         mil='k', dec='.', titulo_cota='YOUR WEEKLY QUOTA', titulo_ctx='CONTEXT · what every message re-reads',
         titulo_sessao='THIS SESSION · tokens per turn', titulo_dias='LAST 7 DAYS · this machine',
         janela='5h window', ocupado='used', libera='frees', meta="today's cap ┃",
@@ -123,10 +123,10 @@ TX = {
             ('tokens', 'dim', 'input + output + cache writes; cache reads are left out (they are cheap)'),
             ('%', 'dim', '"by project" is an estimate from tokens: Anthropic does not report the quota per project'),
         ],
-        teclas='keys: 1 2 3 bar mode · f pinned panel · l language · m hide names · h legend',
+        teclas='keys: 1 2 3 bar mode · p pinned panel · l language · m hide names · h legend',
     ),
     'es': dict(
-        semana='semana', hoje='hoy', de='de', contexto='contexto', modelo='modelo', sessao='sesión', dica='consejo',
+        semana='semana', hoje='hoy', de='de', contexto='contexto', modelo='modelo', sessao='sesión', dica='consejo', rele='relee',
         mil=' mil', dec=',', titulo_cota='TU CUOTA SEMANAL', titulo_ctx='CONTEXTO · lo que cada mensaje relee',
         titulo_sessao='ESTA SESIÓN · tokens por turno', titulo_dias='ÚLTIMOS 7 DÍAS · esta máquina',
         janela='ventana de 5h', ocupado='ocupado', libera='libera', meta='meta hoy ┃',
@@ -149,19 +149,19 @@ LEGENDAS = {
         ('Sua cota da semana sempre à vista', 'quanto cabe hoje (┃) para durar até o reset'),
         ('Tarefa simples no Opus? Ele pergunta antes', 'e só essa resposta vai para o Sonnet'),
         ('Dicas na hora certa, uma por vez', 'contexto cheio, cota apertada, MCP sem uso'),
-        ('/uso abre o painel', 'cota, para onde foi a semana, contexto e últimos 7 dias'),
+        ('/pace abre o painel', 'cota, para onde foi a semana, contexto e últimos 7 dias'),
         ('Vai postar o print? Oculte os nomes', 'tecla m: projetos e servidores viram A, B, 1, 2'),
         ('Ficou na dúvida? Tem legenda', 'tecla h: o que cada símbolo, cor e número quer dizer'),
-        ('Português, English, Español', '/uso idioma pt | en | es'),
+        ('Português, English, Español', '/pace language pt | en | es'),
     ],
     'en': [
         ('Your weekly quota, always in sight', "how much fits today (┃) to last until the reset"),
         ('Simple task on Opus? It asks first', 'and only that answer goes to Sonnet'),
         ('Tips at the right time, one at a time', 'full context, tight quota, unused MCP'),
-        ('/uso opens the panel', 'quota, where the week went, context and last 7 days'),
+        ('/pace opens the panel', 'quota, where the week went, context and last 7 days'),
         ('Posting a screenshot? Hide the names', 'key m: projects and servers become A, B, 1, 2'),
         ('Not sure what something means? Legend', 'key h: every symbol, color and number explained'),
-        ('Português, English, Español', '/uso language pt | en | es'),
+        ('Português, English, Español', '/pace language pt | en | es'),
     ],
 }
 
@@ -282,9 +282,9 @@ def banda(t, y, L, semana, ini, orc, cinco, ctx, sessao, dica=None, modelo='opus
     x = t.spans(0, y, [(T['semana'] + ' ', 'dim')] + barra_spans(semana, 12, cor_s, ini + orc))
     x = t.spans(x, y, [(' ' + pct(semana, L), cor_s), (f" · {T['hoje']} {pct(usado, L)} {T['de']} {pct(orc, L)}", cor_s), (' │ ', 'dim')])
     x = t.spans(x, y, [('5h ', 'dim'), (pct(cinco, L), 'success' if cinco < 60 else 'warning'), (' │ ', 'dim')])
-    x = t.spans(x, y, [(T['contexto'] + ' ', 'dim'), (f'{ctx}%', cor_ctx(ctx)), (' │ ', 'dim')])
+    x = t.spans(x, y, [(T['contexto'] + ' ', 'dim'), (f'{ctx}%', cor_ctx(ctx)), (f" · {T['rele']} {tok(ctx * 2000, L)}/msg", 'dim'), (' │ ', 'dim')])
     x = t.spans(x, y, [(T['modelo'] + ' ', 'dim'), (modelo, 'claude' if modelo == 'opus' else 'suggestion')])
-    t.spans(x, y, [(f" │ {T['sessao']} ", 'dim'), (tok(sessao, L) + ' tok', 'text'), (' │ /uso', 'dim')])
+    t.spans(x, y, [(f" │ {T['sessao']} ", 'dim'), (tok(sessao, L) + ' tok', 'text'), (' │ /pace', 'dim')])
     if dica:
         texto, cor = dica
         t.spans(0, y + 1, [(f"{T['dica']} · {texto}", cor)])
@@ -339,7 +339,7 @@ def painel(t, L, colunas_graf, cresce_dias, idioma_sel, ocultar=False, legenda=F
     partes = [(T['barra'] + '  ', 'dim')]
     partes += tecla('1', '● ' + T['completa'], True) + tecla('2', '○ ' + T['so_dicas'], False)
     partes += tecla('3', '○ ' + T['desligada'], False) + [('│ ', 'dim')]
-    partes += tecla('f', '□ ' + T['fixo'], False) + [('│ ', 'dim')]
+    partes += tecla('p', '□ ' + T['fixo'], False) + [('│ ', 'dim')]
     partes += tecla('l', f"{T['idioma']}: {idioma_sel}", True) + [('│ ', 'dim')]
     partes += tecla('m', ('■ ' if ocultar else '□ ') + T['ocultar'], ocultar) + [('│ ', 'dim')]
     partes += tecla('h', T['bt_voltar'] if legenda else T['bt_legenda'], legenda)
@@ -484,7 +484,7 @@ def cena(tempo, L):
         dt = tempo - 13.5
         if dt < 0.9:
             banda(t, Y_BANDA, L, 37.3, 27, 15, 27, 72, 594000)
-            prompt(t, Y_PROMPT, '/uso'[: int(dt / 0.6 * 4) + 1])
+            prompt(t, Y_PROMPT, '/pace'[: int(dt / 0.6 * 5) + 1])
             return t, 3, False
         painel(t, L, min(len(CTX_HIST), int((dt - 0.9) / 0.12) + 1), min(1, (dt - 0.9) / 2), C['idiomas'][0][1])
         banda(t, Y_BANDA, L, 37.3, 27, 15, 27, 72, 594000)

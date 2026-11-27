@@ -24,7 +24,7 @@ claude plugin install token-pace --marketplace JoseTorquato/token-pace
 
 In the desktop app, where `/plugin` doesn't run: click + next to the message box, then **Plugins**, **Add marketplace** with `JoseTorquato/token-pace`, then **Add plugin**.
 
-The language follows your system's. To pick one: `/uso language en` (or `pt`, `es`, `auto`).
+The language follows your system's. To pick one: `/pace language en` (or `pt`, `es`, `auto`).
 
 **Installed it earlier as `uso-tokens`?** The mod is now called `token-pace`. Remove the old one and install the new one:
 
@@ -33,29 +33,30 @@ The language follows your system's. To pick one: `/uso language en` (or `pt`, `e
 /plugin install token-pace --marketplace JoseTorquato/token-pace
 ```
 
-Preferences (bar mode, language) start fresh under the new name.
+Preferences (bar mode, language) start fresh under the new name, and the command changed from `/uso` to `/pace`.
 
 ## Your way
 
 | Command | What it does |
 | --- | --- |
-| `/uso` | Opens the panel; again, closes it |
-| `/uso full` | Bar with the numbers (quota, context, model) plus tips. The default |
-| `/uso tips` | Only the tip line, when there is something to say |
-| `/uso off` | No bar, no tips, no questions. `/uso` still opens the panel |
-| `/uso pin` | The panel opens by itself every session (again, unpins) |
-| `/uso language en` | Changes the language: `pt`, `en`, `es` or `auto` |
-| `/uso legend` | Opens the legend: what every symbol, color and number means |
-| `/uso hide` | Hides project, MCP server and subagent names ("project A", "server 1"), handy for screenshots. Again, shows them |
+| `/pace` | Opens the panel; again, closes it |
+| `/pace full` | Bar with the numbers (quota, context, model) plus tips. The default |
+| `/pace tips` | Only the tip line, when there is something to say |
+| `/pace off` | No bar, no tips, no questions. `/pace` still opens the panel |
+| `/pace pin` | The panel opens by itself every session (again, unpins) |
+| `/pace language en` | Changes the language: `pt`, `en`, `es` or `auto` |
+| `/pace compact 60` | The mod runs `/compact` by itself when context passes 60% (40 to 90). `/pace compact off` turns it off. Off by default |
+| `/pace legend` | Opens the legend: what every symbol, color and number means |
+| `/pace hide` | Hides project, MCP server and subagent names ("project A", "server 1"), handy for screenshots. Again, shows them |
 
-The same options sit at the top of the panel as buttons: keys `1` full, `2` tips only, `3` off, `f` pinned panel, `l` language, `m` hide names, `h` legend. Your choice is kept for the next sessions.
+The same options sit at the top of the panel as buttons: keys `1` full, `2` tips only, `3` off, `p` pinned panel, `l` language, `m` hide names, `h` legend. Your choice is kept for the next sessions.
 
 ## What you see
 
 **Bar above the prompt:**
 
 ```
-week ███████┃░░░░ 62% · today 9% of 15% │ 5h 23% │ context 41% │ model opus │ session 380k tok │ /uso
+week ███████┃░░░░ 62% · today 9% of 15% │ 5h 23% │ context 41% │ model opus │ session 380k tok │ /pace
 tip · Context at 72%: every message re-reads it all and costs more quota. New topic? /clear. Same topic? /compact.
 ```
 
@@ -63,7 +64,7 @@ tip · Context at 72%: every message re-reads it all and costs more quota. New t
 - "today 9% of 15%" is the daily budget: what's left of the quota divided by the workdays until the reset.
 - Colors follow the pace. Green means on pace, yellow means close to today's budget, and red means over it or the quota will run out.
 
-**`/uso`** opens the panel, in five parts:
+**`/pace`** opens the panel, in five parts:
 
 1. **Your weekly quota**: week, today (against the budget) and the 5-hour window, with the day and time the quota resets.
 2. **Where the week went**: how much each project weighed since the quota window started. It's an estimate from tokens, since Anthropic doesn't report the quota per project.
@@ -80,9 +81,10 @@ At most one per turn, with whatever can block your work first. Each one shows up
 3. "At this pace the weekly quota runs out on Thursday, before it resets"
 4. Today's budget used up
 5. Context at 85%, then at 70%: `/compact` or `/clear`
-6. Loaded MCP servers with no use taking up context
-7. Three small tasks in a row on Opus: `/model sonnet`
-8. First response of the day: how much fits today
+6. Back from a break longer than the cache lifetime (5 min or 1 h, from what the last response wrote): the next message re-reads everything at full price, so if it's a new topic, `/clear` first
+7. Loaded MCP servers with no use taking up context
+8. Three small tasks in a row on Opus: `/model sonnet`
+9. First response of the day: how much fits today
 
 ## "Are you sure about this model for this task?"
 
@@ -102,5 +104,5 @@ Everything stays on your machine and nothing is sent anywhere. Dates and times u
 
 In `/config`:
 
-- `trabalhaFimDeSemana`: counts Saturday and Sunday in the budget. Default: off.
-- `diasHistorico`: how many days the chart reads. Default: 8.
+- `workWeekends`: counts Saturday and Sunday in the budget. Default: off.
+- `historyDays`: how many days the chart reads. Default: 8.

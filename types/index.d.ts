@@ -58,7 +58,14 @@ export type Dica = { texto: string; nivel: 'info' | 'alerta' }
 export type Modo = 'completo' | 'dicas' | 'desligado'
 /** 'auto' segue o idioma do sistema. */
 export type IdiomaEscolhido = 'auto' | 'pt' | 'en' | 'es'
-export type Prefs = { modo: Modo; painelFixo: boolean; idioma: IdiomaEscolhido; ocultar: boolean }
+export type Prefs = {
+  modo: Modo
+  painelFixo: boolean
+  idioma: IdiomaEscolhido
+  ocultar: boolean
+  /** % do contexto em que o mod roda /compact sozinho; null = desligado. */
+  compactarEm: number | null
+}
 
 /** Quanto cada projeto pesou na janela da cota (tokens sem cache lido). */
 export type Projetos = { desde: string; lista: { nome: string; tokens: number }[] }
