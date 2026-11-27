@@ -4,6 +4,8 @@
 
 Para quien usa Claude Code en el plan Pro (o Max) y no quiere quedarse sin cuota semanal un jueves cuando el reinicio es recién el sábado.
 
+![uso-tokens en acción](docs/demo-en.gif)
+
 ## Instalar
 
 En la terminal, dentro de Claude Code:

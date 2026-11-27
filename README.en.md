@@ -4,6 +4,8 @@
 
 For people on Claude Code's Pro (or Max) plan who don't want their weekly quota to run out on Thursday when it only resets on Saturday.
 
+![uso-tokens in action](docs/demo-en.gif)
+
 ## Install
 
 In the terminal, inside Claude Code:

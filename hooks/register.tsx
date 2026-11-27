@@ -689,7 +689,7 @@ export const register: Register = (on, options) => {
     const duas = cols >= 120
     const colW = duas ? Math.floor((cols - 1) / 2) : cols
     const dentro = colW - 4 // borda + respiro
-    const ROT = 15
+    const ROT = 17
     const VAL = 22
     const W = Math.max(8, Math.min(36, dentro - ROT - VAL))
     const VALW = Math.max(6, dentro - ROT - W)

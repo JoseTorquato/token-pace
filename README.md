@@ -4,6 +4,8 @@
 
 Para quem usa o Claude Code no plano Pro (ou Max) e não quer ver a cota semanal acabar na quinta com o reset só no sábado.
 
+![uso-tokens em ação](docs/demo-pt.gif)
+
 ## Instalar
 
 No terminal, dentro do Claude Code:
