@@ -1,0 +1,24 @@
+{
+  "name": "uso-tokens",
+  "version": "0.4.0",
+  "description": "Mostra quanto da cota semanal cabe hoje, o que ocupa o contexto e dá dicas na hora certa para a cota não acabar antes do reset",
+  "author": {
+    "name": "José Torquato"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "trabalhaFimDeSemana": {
+      "type": "boolean",
+      "title": "Contar sábado e domingo como dias de trabalho",
+      "description": "Ligado, o orçamento diário da cota divide o que resta também pelos fins de semana",
+      "default": false
+    },
+    "diasHistorico": {
+      "type": "number",
+      "title": "Dias de histórico lidos",
+      "description": "Quantos dias para trás o gráfico dos últimos dias lê de ~/.claude/projects",
+      "default": 8
+    }
+  }
+}

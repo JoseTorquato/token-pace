@@ -1,0 +1,13 @@
+{
+  "name": "token-pace",
+  "description": "Mods do Claude Code para usar a cota com mais cuidado",
+  "owner": {
+    "name": "José Torquato"
+  },
+  "plugins": [
+    {
+      "name": "uso-tokens",
+      "source": "./"
+    }
+  ]
+}

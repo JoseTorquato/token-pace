@@ -1,0 +1,980 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren } from 'claude-code'
+
+import type { Contexto, DiaUso, Etapa, Leitura, Modo, PontoCtx, Prefs, Subagente } from '../types'
+import {
+  avaliarTarefa,
+  corContexto,
+  cortar,
+  corJanela,
+  corSemana,
+  diaDaSemana,
+  diaSP,
+  escolherDica,
+  fmt,
+  fmtPct,
+  graficoContexto,
+  horaSP,
+  lerPedaco,
+  nomeCategoria,
+  nomeModelo,
+  orcamentoDoDia,
+  pesados,
+  preverFim,
+  quando,
+  segmentosBarra,
+  somar4,
+  usd,
+} from './calculo'
+import type { Celula, Quatro, Registro, Segmento } from './calculo'
+
+const PAINEL = 'mapa-uso'
+const DIA_MS = 24 * 3600 * 1000
+const PEDACO = 4 * 1024 * 1024 - 4096
+const LEITURAS_POR_VEZ = 6
+const GUARDA_DIAS = 35
+
+// Mude a etiqueta quando o formato mudar: recusa o que a versão anterior guardou.
+const leituraA = atom({ plugin: 'uso-tokens', key: 'leitura' } as const, null, { shape: 'leitura-3' })
+const etapasA = atom({ plugin: 'uso-tokens', key: 'etapas' } as const, [], { shape: 'etapas-1' })
+const subagentesA = atom({ plugin: 'uso-tokens', key: 'subagentes' } as const, [], { shape: 'sub-1' })
+const semanaA = atom({ plugin: 'uso-tokens', key: 'semana' } as const, [], { shape: 'semana-1' })
+const contextoA = atom({ plugin: 'uso-tokens', key: 'contexto' } as const, null, { shape: 'contexto-1' })
+const dicaA = atom({ plugin: 'uso-tokens', key: 'dica' } as const, null, { shape: 'dica-1' })
+const historicoA = atom({ plugin: 'uso-tokens', key: 'historico' } as const, [], { shape: 'hist-1' })
+const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false }
+const prefsA = atom({ plugin: 'uso-tokens', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-1' })
+
+const MODOS: Record<string, Modo> = {
+  completo: 'completo',
+  completa: 'completo',
+  barra: 'completo',
+  ligar: 'completo',
+  on: 'completo',
+  dicas: 'dicas',
+  dica: 'dicas',
+  desligado: 'desligado',
+  desligar: 'desligado',
+  desliga: 'desligado',
+  off: 'desligado',
+}
+const TEXTO_MODO: Record<Modo, string> = {
+  completo: 'Barra completa: números da cota, do contexto e do modelo, mais as dicas.',
+  dicas: 'Só dicas: a linha aparece apenas quando há algo a dizer.',
+  desligado: 'Desligado: sem barra, sem dicas e sem perguntas. O /uso continua abrindo o painel.',
+}
+const AJUDA =
+  'Como usar: /uso abre ou fecha o painel · /uso completo · /uso dicas · /uso desligado · /uso fixar (painel abre sozinho em toda sessão).'
+
+/** O índice incremental dos JSONL, guardado em $.store entre sessões. */
+type Indice = {
+  v: 1
+  arquivos: Record<string, { off: number; id: string | null; visto: string }>
+  dias: Record<string, Record<string, Quatro>>
+  sessoes: Record<string, { dia: string; modelos: Record<string, Quatro> }>
+}
+
+/** O ponto de partida do dia e as dicas já dadas por dia/janela. */
+type Diario = { dia: string; inicioPct: number | null; avisos: string[] }
+
+const COR_MODELO: Record<string, string> = {
+  opus: 'claude',
+  fable: 'merged',
+  sonnet: 'suggestion',
+  haiku: 'success',
+}
+const corModelo = (m: string) => COR_MODELO[m] ?? 'subtle'
+
+// Configuração e estado do módulo: recomeçam a cada reload.
+const cfg = { diasHistorico: 8, fimDeSemana: false }
+const est = {
+  ferramentasNoTurno: 0,
+  nEtapa: 0,
+  turnosSessao: 0,
+  caroSeguidos: 0,
+  ultimoModelo: '',
+  dadasSessao: new Set<string>(),
+  mcpUsadas: new Set<string>(),
+  diario: null as Diario | null,
+  varrendo: false,
+  ultimoVivo: '',
+  /** "Usar Sonnet nesta": vale para o próximo turno da conversa principal. */
+  trocaPendente: false,
+  trocaTurno: null as string | null,
+  ultimaPergunta: 0,
+}
+
+async function raizProjetos($: EngineInterface): Promise<string> {
+  const config = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (config) return `${config.replace(/\\/g, '/').replace(/\/$/, '')}/projects`
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '~'
+  return `${home.replace(/\\/g, '/')}/.claude/projects`
+}
+
+async function lerIndice($: EngineInterface): Promise<Indice> {
+  const v = (await $.store.get('indice')) as Indice | undefined
+  return v && v.v === 1 ? v : { v: 1, arquivos: {}, dias: {}, sessoes: {} }
+}
+
+async function lerDiario($: EngineInterface, hoje: string): Promise<Diario> {
+  if (est.diario === null) {
+    const v = (await $.store.get('diario')) as Diario | undefined
+    est.diario = v && typeof v.dia === 'string' ? v : { dia: hoje, inicioPct: null, avisos: [] }
+  }
+  if (est.diario.dia !== hoje) {
+    // Dia novo: o ponto de partida recomeça; avisos por janela seguem valendo.
+    est.diario = { dia: hoje, inicioPct: null, avisos: est.diario.avisos.slice(-40) }
+    await $.store.set('diario', est.diario)
+  }
+  return est.diario
+}
+
+async function lerPrefs($: EngineInterface): Promise<Prefs> {
+  const v = (await $.store.get('prefs')) as Prefs | undefined
+  const modo = v && Object.values(MODOS).includes(v.modo) ? v.modo : PREFS_PADRAO.modo
+  return { modo, painelFixo: v?.painelFixo === true }
+}
+
+async function mudarPrefs($: EngineInterface, muda: (p: Prefs) => Prefs): Promise<Prefs> {
+  const novo = muda(await read($, prefsA))
+  await update($, prefsA, () => novo)
+  await $.store.set('prefs', novo)
+  return novo
+}
+
+async function abrirPainel($: EngineInterface) {
+  await atualizarContexto($).catch(() => null)
+  return $.ui.open({ id: PAINEL, title: 'Uso do Claude', rows: 30 })
+}
+
+// ---------- 1. Leitura dos JSONL (incremental) ----------
+
+async function listarArquivos($: EngineInterface, desdeMs: number) {
+  const raiz = await raizProjetos($)
+  const achados: { caminho: string; tamanho: number }[] = []
+  const projetos = await $.fs.list(raiz).catch(() => [])
+  for (const proj of projetos) {
+    if (proj.kind !== 'dir') continue
+    const pasta = `${raiz}/${proj.name}`
+    const itens = await $.fs.list(pasta).catch(() => [])
+    for (const it of itens) {
+      if (it.kind !== 'file' || !it.name.endsWith('.jsonl') || it.mtimeMs < desdeMs) continue
+      achados.push({ caminho: `${pasta}/${it.name}`, tamanho: it.size })
+      const sub = `${pasta}/${it.name.slice(0, -6)}/subagents`
+      for (const s of await $.fs.list(sub).catch(() => [])) {
+        if (s.kind === 'file' && s.name.endsWith('.jsonl') && s.mtimeMs >= desdeMs) {
+          achados.push({ caminho: `${sub}/${s.name}`, tamanho: s.size })
+        }
+      }
+    }
+  }
+  return achados
+}
+
+function somar(indice: Indice, r: Registro) {
+  const dia = (indice.dias[r.dia] ??= {})
+  const q = (dia[r.modelo] ??= [0, 0, 0, 0])
+  const s = (indice.sessoes[r.sessao] ??= { dia: r.dia, modelos: {} })
+  if (r.dia > s.dia) s.dia = r.dia
+  const qs = (s.modelos[r.modelo] ??= [0, 0, 0, 0])
+  somar4(q, r.t)
+  somar4(qs, r.t)
+}
+
+function podar(indice: Indice, agora: number) {
+  const corte = diaSP(agora - GUARDA_DIAS * DIA_MS)
+  for (const d of Object.keys(indice.dias)) if (d < corte) delete indice.dias[d]
+  for (const [k, s] of Object.entries(indice.sessoes)) if (s.dia < corte) delete indice.sessoes[k]
+  for (const [k, a] of Object.entries(indice.arquivos)) if (a.visto < corte) delete indice.arquivos[k]
+}
+
+async function varrer($: EngineInterface) {
+  if (est.varrendo) return
+  est.varrendo = true
+  try {
+    const agora = await $.clock.now()
+    const desde = agora - cfg.diasHistorico * DIA_MS
+    const indice = await lerIndice($)
+    const hoje = diaSP(agora)
+    const fila = (await listarArquivos($, desde)).filter(
+      a => !indice.arquivos[a.caminho] || a.tamanho !== indice.arquivos[a.caminho]?.off,
+    )
+    let leituras = 0
+    for (const arq of fila) {
+      const pos = (indice.arquivos[arq.caminho] ??= { off: 0, id: null, visto: hoje })
+      pos.visto = hoje
+      if (pos.off > arq.tamanho) pos.off = 0 // arquivo reescrito
+      while (pos.off < arq.tamanho) {
+        const pedido = Math.min(PEDACO, arq.tamanho - pos.off)
+        const texto = await $.fs.read(arq.caminho, { offset: pos.off, length: pedido })
+        const r = lerPedaco(String(texto), pos.id, desde)
+        for (const reg of r.registros) somar(indice, reg)
+        pos.id = r.ultimoId
+        if (r.consumido > 0) pos.off += r.consumido
+        else if (pedido === PEDACO) pos.off += pedido // linha gigante (saída de ferramenta): pula
+        else break // última linha ainda sem \n
+        if (++leituras >= LEITURAS_POR_VEZ) {
+          await $.store.set('indice', indice)
+          await $.clock.sleep(250)
+          leituras = 0
+        }
+      }
+    }
+    podar(indice, agora)
+    await $.store.set('indice', indice)
+    await publicarSemana($, indice, agora)
+  } catch (erro) {
+    $.ui.log(`uso-tokens: a leitura dos JSONL parou: ${String(erro).slice(0, 200)}`)
+  } finally {
+    est.varrendo = false
+  }
+}
+
+async function publicarSemana($: EngineInterface, indice: Indice, agora: number) {
+  const dias: DiaUso[] = []
+  for (let i = 6; i >= 0; i--) {
+    const dia = diaSP(agora - i * DIA_MS)
+    const porModelo: Record<string, number> = {}
+    for (const [m, q] of Object.entries(indice.dias[dia] ?? {})) porModelo[m] = pesados(q)
+    dias.push({ dia, porModelo })
+  }
+  await update($, semanaA, () => dias)
+}
+
+// ---------- 2. Leitura ao vivo: contexto, cota, orçamento do dia ----------
+
+async function atualizarAoVivo($: EngineInterface): Promise<Leitura> {
+  const u = await $.session.usage()
+  const agora = await $.clock.now()
+  const semana = u.rateLimits.find(r => r.kind === 'seven_day') ?? null
+  const cinco = u.rateLimits.find(r => r.kind === 'five_hour') ?? null
+  const diario = await lerDiario($, diaSP(agora))
+
+  let orcamentoHoje: number | null = null
+  let diasUteis: number | null = null
+  if (semana) {
+    // Primeira leitura do dia (ou a janela recomeçou): marca o ponto de partida.
+    if (diario.inicioPct === null || semana.percentUsed < diario.inicioPct) {
+      diario.inicioPct = semana.percentUsed
+      await $.store.set('diario', diario)
+    }
+    const reset = semana.resetsAt ? Date.parse(semana.resetsAt) : NaN
+    if (Number.isFinite(reset)) {
+      const o = orcamentoDoDia(diario.inicioPct, agora, reset, cfg.fimDeSemana)
+      orcamentoHoje = o.orcamento
+      diasUteis = o.dias
+    }
+  }
+
+  const leitura: Leitura = {
+    ctxPct: u.context.percent ?? null,
+    ctxTokens: u.context.tokens ?? null,
+    ctxJanela: u.context.window,
+    custoUsd: u.cost?.usd ?? null,
+    cincoHorasPct: cinco?.percentUsed ?? null,
+    cincoHorasReset: cinco?.resetsAt ?? null,
+    semanaPct: semana?.percentUsed ?? null,
+    semanaReset: semana?.resetsAt ?? null,
+    acabaEm: semana ? preverFim(semana.percentUsed, semana.resetsAt ?? null, agora, cfg.fimDeSemana) : null,
+    hojeInicioPct: semana ? diario.inicioPct : null,
+    orcamentoHoje,
+    diasUteis,
+    modelo: await $.session.model().then(nomeModelo).catch(() => null),
+  }
+  const agentes = await $.agent.list().catch(() => [])
+  const subs: Subagente[] = agentes.map(a => ({
+    rotulo: a.label,
+    modelo: nomeModelo(a.model ?? '?'),
+    tokens: a.tokenCount,
+    custoUsd: a.cost?.usd ?? null,
+  }))
+  const chave = JSON.stringify([leitura, subs])
+  if (chave !== est.ultimoVivo) {
+    est.ultimoVivo = chave
+    await update($, leituraA, () => leitura)
+    await update($, subagentesA, () => subs)
+  }
+  return leitura
+}
+
+/** O que ocupa o contexto, estimado localmente (sem chamada de API). */
+async function atualizarContexto($: EngineInterface): Promise<Contexto | null> {
+  const u = await $.session.usage({ breakdown: 'summary' })
+  const b = u.context.breakdown
+  if (!b) return null
+  const categorias = b.categories
+    .filter(c => c.kind === 'used' && c.tokens > 0)
+    .map(c => ({ nome: nomeCategoria(c.name), tokens: c.tokens, cor: c.color }))
+    .sort((x, y) => y.tokens - x.tokens)
+  const livre = b.categories.filter(c => c.kind === 'free').reduce((n, c) => n + c.tokens, 0)
+  const porServidor = new Map<string, { tokens: number; usado: boolean }>()
+  for (const t of b.mcpTools) {
+    if (!t.isLoaded) continue
+    const s = porServidor.get(t.serverName) ?? { tokens: 0, usado: false }
+    s.tokens += t.tokens
+    const prefixo = `mcp__${t.serverName.replace(/[^A-Za-z0-9_-]/g, '_')}__`
+    if (est.mcpUsadas.has(t.name) || [...est.mcpUsadas].some(n => n.startsWith(prefixo))) s.usado = true
+    porServidor.set(t.serverName, s)
+  }
+  const mcp = [...porServidor.entries()]
+    .map(([servidor, s]) => ({ servidor, ...s }))
+    .sort((x, y) => y.tokens - x.tokens)
+  const ctx: Contexto = { janela: b.rawMaxTokens, livre, categorias, mcp }
+  await update($, contextoA, () => ctx)
+  return ctx
+}
+
+// ---------- 3. Dicas na hora certa (uma por turno, no máximo) ----------
+
+async function darDica($: EngineInterface, leitura: Leitura, ctx: Contexto | null) {
+  if ((await read($, prefsA)).modo === 'desligado') return
+  const agora = await $.clock.now()
+  const diario = await lerDiario($, diaSP(agora))
+  if ((leitura.ctxPct ?? 0) < 50) {
+    // Compactou ou limpou: os avisos de contexto podem voltar.
+    est.dadasSessao.delete('ctx70')
+    est.dadasSessao.delete('ctx85')
+  }
+  const ocioso = (ctx?.mcp ?? []).filter(m => !m.usado)
+  const dadas = new Set([...est.dadasSessao, ...diario.avisos])
+  const d = escolherDica(
+    {
+      agora,
+      ctxPct: leitura.ctxPct,
+      semanaPct: leitura.semanaPct,
+      semanaReset: leitura.semanaReset,
+      acabaEm: leitura.acabaEm,
+      hojeUsado:
+        leitura.semanaPct !== null && leitura.hojeInicioPct !== null
+          ? Math.round((leitura.semanaPct - leitura.hojeInicioPct) * 10) / 10
+          : null,
+      orcamentoHoje: leitura.orcamentoHoje,
+      cincoPct: leitura.cincoHorasPct,
+      cincoReset: leitura.cincoHorasReset,
+      modelo: est.ultimoModelo,
+      caroSeguidos: est.caroSeguidos,
+      turnosSessao: est.turnosSessao,
+      ctxJanela: leitura.ctxJanela,
+      mcpOcioso: { tokens: ocioso.reduce((n, m) => n + m.tokens, 0), nomes: ocioso.map(m => m.servidor) },
+      primeiroTurnoDoDia: !diario.avisos.includes(`bomdia:${diario.dia}`),
+    },
+    dadas,
+  )
+  if (d === null) return
+  if (d.chave.includes(':')) {
+    diario.avisos = [...diario.avisos, d.chave].slice(-60)
+    await $.store.set('diario', diario)
+  } else {
+    est.dadasSessao.add(d.chave)
+  }
+  await update($, dicaA, () => ({ texto: d.texto, nivel: d.nivel }))
+  // A linha de dica basta; o aviso flutuante fica para o que pode travar o trabalho.
+  if (d.nivel === 'alerta') $.ui.toast(d.texto)
+}
+
+/** Tarefa simples no modelo caro? Pergunta. Tarefa complexa no Haiku? Avisa. */
+async function perguntarModelo($: EngineInterface, texto: string) {
+  if ((await read($, prefsA)).modo === 'desligado') return
+  const av = avaliarTarefa(texto)
+  if (av.tipo === 'neutra') return
+  const modelo = nomeModelo(await $.session.model())
+  const agora = await $.clock.now()
+  const diario = await lerDiario($, diaSP(agora))
+
+  if (av.tipo === 'complexa' && modelo === 'haiku') {
+    if (est.dadasSessao.has('haiku')) return
+    est.dadasSessao.add('haiku')
+    const aviso = `Isso parece trabalho pesado (${av.motivo}) e você está no Haiku. Ele pode errar e o retrabalho sai mais caro: /model sonnet.`
+    await update($, dicaA, () => ({ texto: aviso, nivel: 'info' as const }))
+    return
+  }
+
+  const caro = modelo === 'opus' || modelo === 'fable'
+  if (av.tipo !== 'simples' || !caro) return
+  if (diario.avisos.includes(`naoperguntar:${diario.dia}`)) return
+  if (agora - est.ultimaPergunta < 15 * 60 * 1000) return
+  est.ultimaPergunta = agora
+
+  // Trocar de modelo no meio de uma conversa grande relê tudo sem cache: aí não compensa.
+  const l = await read($, leituraA)
+  const ctxTok = l?.ctxTokens ?? 0
+  if (ctxTok > 60000) {
+    const aviso = `Tarefa simples (${av.motivo}) numa conversa grande no ${modelo}. Trocar de modelo agora relê ${fmt(ctxTok)} tokens sem cache; para coisas assim, uma sessão nova no Sonnet sai mais barato.`
+    await update($, dicaA, () => ({ texto: aviso, nivel: 'info' as const }))
+    return
+  }
+
+  const resposta = await $.ui
+    .ask(`Parece uma tarefa simples (${av.motivo}). Responder esta mensagem com o Sonnet? Gasta bem menos cota que o ${modelo}.`, {
+      header: 'Modelo',
+      options: ['Usar Sonnet nesta', `Manter ${modelo}`, 'Não perguntar hoje'],
+    })
+    .catch(() => '')
+  if (resposta.startsWith('Usar Sonnet')) {
+    est.trocaPendente = true
+    await update($, dicaA, () => ({
+      texto: 'Esta resposta vem do Sonnet. Para trocar de vez: /model sonnet.',
+      nivel: 'info' as const,
+    }))
+  } else if (resposta.startsWith('Não perguntar')) {
+    diario.avisos = [...diario.avisos, `naoperguntar:${diario.dia}`].slice(-60)
+    await $.store.set('diario', diario)
+  }
+}
+
+// ---------- Desenho ----------
+
+function corDaCelula(c: Celula): { color?: string; dimColor?: boolean } {
+  if (c.cor === 'linha') return { color: 'error', dimColor: true }
+  if (c.cor === 'vazio') return {}
+  return { color: c.cor }
+}
+
+function corDoSegmento(s: Segmento, cor: string): { color?: string; dimColor?: boolean; bold?: boolean } {
+  if (s.tipo === 'cheio') return { color: cor }
+  if (s.tipo === 'marca') return { color: 'text', bold: true }
+  return { dimColor: true }
+}
+
+/** Situação da semana numa frase curta, para o painel. */
+function fraseSemana(l: Leitura): { texto: string; cor: string } {
+  if (l.semanaPct === null) return { texto: 'Aguardando a primeira resposta da API.', cor: 'subtle' }
+  const usado = l.hojeInicioPct === null ? null : Math.max(0, l.semanaPct - l.hojeInicioPct)
+  if (l.acabaEm !== null) {
+    return {
+      texto: `Nesse ritmo a cota acaba ${diaDaSemana(l.acabaEm, true)}, antes de voltar.`,
+      cor: 'error',
+    }
+  }
+  if (l.orcamentoHoje === null) return { texto: 'Hoje não é dia útil: o orçamento vale para os dias de trabalho.', cor: 'subtle' }
+  if (usado !== null && usado >= l.orcamentoHoje) return { texto: 'Orçamento de hoje esgotado: agora gasta a cota dos próximos dias.', cor: 'error' }
+  if (usado !== null && usado >= l.orcamentoHoje * 0.75) return { texto: 'Perto do orçamento de hoje: prefira sonnet/haiku e sessões curtas.', cor: 'warning' }
+  return { texto: 'No ritmo: dá para chegar até o reset.', cor: 'success' }
+}
+
+export const register: Register = (on, options) => {
+  cfg.diasHistorico = Math.max(1, Math.min(60, Number(options.diasHistorico ?? 8)))
+  cfg.fimDeSemana = options.trabalhaFimDeSemana === true
+
+  on('session.start', async ($, e, next) => {
+    const r = await next(e)
+    await $.ui.close({ id: 'mapa-sessao' }).catch(() => undefined)
+    await $.command.register({
+      name: 'uso',
+      description: 'Painel de uso da cota; também liga, desliga ou deixa só as dicas',
+      argumentHint: '[completo | dicas | desligado | fixar]',
+    })
+    const prefs = await lerPrefs($)
+    await update($, prefsA, () => prefs)
+    if (prefs.painelFixo) void abrirPainel($).catch(() => undefined)
+    if ((await $.store.get('boasVindas')) !== true) {
+      await $.store.set('boasVindas', true)
+      $.ui.toast('uso-tokens ligado. /uso abre o painel · /uso dicas deixa só as dicas · /uso desligado desliga.', { timeoutMs: 10000 })
+    }
+    const indice = await lerIndice($)
+    await publicarSemana($, indice, await $.clock.now())
+    await atualizarAoVivo($).catch(() => undefined)
+    $.clock.after(4000, () => varrer($))
+    $.clock.every(10 * 60 * 1000, () => varrer($))
+    $.clock.every(15 * 1000, () => atualizarAoVivo($).catch(() => undefined))
+    return r
+  })
+
+  on('command.run', { command: 'uso' }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+    const modo = MODOS[arg]
+    if (modo) {
+      await mudarPrefs($, p => ({ ...p, modo }))
+      return { text: TEXTO_MODO[modo] }
+    }
+    if (arg === 'fixar' || arg === 'fixo' || arg === 'soltar') {
+      const p = await mudarPrefs($, atual => ({ ...atual, painelFixo: arg === 'soltar' ? false : !atual.painelFixo }))
+      if (p.painelFixo) await abrirPainel($)
+      return {
+        text: p.painelFixo
+          ? 'Painel fixo: abre sozinho em toda sessão. Para soltar: /uso fixar de novo.'
+          : 'Painel solto: só abre com /uso.',
+      }
+    }
+    if (arg !== '') return { text: ['ajuda', 'help', '?'].includes(arg) ? AJUDA : `Não conheço "${arg}". ${AJUDA}` }
+    const aberto = (await $.ui.panes()).some(p => p.id === PAINEL)
+    if (aberto) {
+      await $.ui.close({ id: PAINEL })
+      return { text: 'Painel fechado. /uso abre de novo.' }
+    }
+    await abrirPainel($)
+    return { text: `Painel aberto. ${AJUDA}` }
+  })
+
+  // A dica do turno anterior sai quando a pessoa manda a próxima mensagem;
+  // e aqui entra o "tem certeza desse modelo para essa tarefa?".
+  on('prompt.submit', async ($, e, next) => {
+    await update($, dicaA, () => null)
+    if (e.command || e.isMeta || e.turnId !== undefined) return next(e)
+    await perguntarModelo($, e.text)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) {
+      est.ferramentasNoTurno = 0
+      if (est.trocaPendente) {
+        est.trocaTurno = e.turnId
+        est.trocaPendente = false
+      }
+    }
+    return next(e)
+  })
+
+  // Só o turno em que a pessoa escolheu "Usar Sonnet nesta" vai para o Sonnet.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined && est.trocaTurno !== null && e.turnId === est.trocaTurno) {
+      return yield* next({ ...e, model: 'sonnet' })
+    }
+    return yield* next(e)
+  })
+
+  // Só conta; se falhar, a chamada segue normalmente.
+  on('tool.call', ($, e, next) => {
+    est.ferramentasNoTurno += 1
+    const nome = String(e.tool)
+    if (nome.startsWith('mcp__')) est.mcpUsadas.add(nome)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    const r = await next(e)
+    const u = e.usage
+    if (!u) return r
+    const agora = await $.clock.now()
+    est.nEtapa += 1
+    const etapa: Etapa = {
+      n: est.nEtapa,
+      hora: horaSP(agora),
+      modelo: nomeModelo(u.model),
+      entrada: u.input_tokens + u.cache_creation_input_tokens,
+      cacheLido: u.cache_read_input_tokens,
+      saida: u.output_tokens,
+      ferramentas: e.agentId === undefined ? est.ferramentasNoTurno : 0,
+      agente: e.agentId ?? null,
+    }
+    await update($, etapasA, l => [...l, etapa].slice(-100))
+    if (e.agentId !== undefined) return r
+    if (est.trocaTurno === e.turnId) est.trocaTurno = null
+    if (e.isAborted) return r
+
+    est.turnosSessao += 1
+    est.ultimoModelo = etapa.modelo
+    const caro = etapa.modelo === 'opus' || etapa.modelo === 'fable'
+    est.caroSeguidos = caro && etapa.saida < 800 && etapa.ferramentas <= 1 ? est.caroSeguidos + 1 : 0
+    const leitura = await atualizarAoVivo($)
+    if (leitura.ctxPct !== null) {
+      const ponto: PontoCtx = { n: est.turnosSessao, pct: leitura.ctxPct }
+      await update($, historicoA, h => [...h, ponto].slice(-200))
+    }
+    const ctx = await atualizarContexto($).catch(() => null)
+    await darDica($, leitura, ctx)
+    return r
+  })
+
+  // ---------- A barra acima do prompt ----------
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const prefs = await read($, prefsA)
+    const l = await read($, leituraA)
+    if (e.props.hasSurvey || l === null || prefs.modo === 'desligado') return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const dica = await read($, dicaA)
+    if (prefs.modo === 'dicas') {
+      if (dica === null) return next(e)
+      return <Text color={dica.nivel === 'alerta' ? 'warning' : 'suggestion'}>dica · {dica.texto}</Text>
+    }
+    const etapas = await read($, etapasA)
+    const tokSessao = etapas.reduce((n, t) => n + t.entrada + t.saida, 0)
+    const usadoHoje = l.semanaPct !== null && l.hojeInicioPct !== null ? Math.max(0, l.semanaPct - l.hojeInicioPct) : null
+    const corS = corSemana(l.semanaPct, l.acabaEm, usadoHoje, l.orcamentoHoje)
+    const marca = l.hojeInicioPct !== null && l.orcamentoHoje !== null ? l.hojeInicioPct + l.orcamentoHoje : null
+
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="row">
+          {l.semanaPct !== null && (
+            <Box flexDirection="row">
+              <Text dimColor>semana </Text>
+              {segmentosBarra(l.semanaPct, marca, 12).map(s => (
+                <Text {...corDoSegmento(s, corS)}>{s.t}</Text>
+              ))}
+              <Text color={corS}> {fmtPct(l.semanaPct)}</Text>
+              {usadoHoje !== null && l.orcamentoHoje !== null && (
+                <Text color={corS}>
+                  {' '}
+                  · hoje {fmtPct(usadoHoje)} de {fmtPct(l.orcamentoHoje)}
+                </Text>
+              )}
+              <Text dimColor> │ </Text>
+            </Box>
+          )}
+          {l.cincoHorasPct !== null && (
+            <Box flexDirection="row">
+              <Text dimColor>5h </Text>
+              <Text color={corJanela(l.cincoHorasPct)}>{fmtPct(l.cincoHorasPct)}</Text>
+              <Text dimColor> │ </Text>
+            </Box>
+          )}
+          <Text dimColor>contexto </Text>
+          <Text color={corContexto(l.ctxPct)}>{l.ctxPct === null ? '—' : `${l.ctxPct}%`}</Text>
+          {l.modelo !== null && (
+            <Box flexDirection="row">
+              <Text dimColor> │ modelo </Text>
+              <Text color={corModelo(l.modelo)}>{l.modelo}</Text>
+            </Box>
+          )}
+          <Text dimColor> │ sessão </Text>
+          <Text>{fmt(tokSessao)} tok</Text>
+          <Text dimColor> │ /uso</Text>
+        </Box>
+        {dica !== null && (
+          <Text color={dica.nivel === 'alerta' ? 'warning' : 'suggestion'}>dica · {dica.texto}</Text>
+        )}
+      </Box>
+    )
+  })
+
+  // ---------- O painel (/uso) ----------
+
+  on('ui.render', { component: 'Pane', requestId: PAINEL }, async ($, e) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const prefs = await read($, prefsA)
+    const l = await read($, leituraA)
+    const ctx = await read($, contextoA)
+    const etapas = await read($, etapasA)
+    const subs = await read($, subagentesA)
+    const semana = await read($, semanaA)
+    const historico = await read($, historicoA)
+
+    // Larguras fixas: rótulo | barra | valor. Terminal largo vira duas colunas.
+    const cols = Math.max(40, e.props.bodyColumns ?? 80)
+    const duas = cols >= 120
+    const colW = duas ? Math.floor((cols - 1) / 2) : cols
+    const dentro = colW - 4 // borda + respiro
+    const ROT = 15
+    const VAL = 22
+    const W = Math.max(8, Math.min(36, dentro - ROT - VAL))
+    const VALW = Math.max(6, dentro - ROT - W)
+    // Altura: tudo tem que caber nas linhas que o painel tem, sem rolar.
+    const R = Math.max(10, (e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 30) - 1) // 1 linha: controles
+    const MOLDURA = 3 // borda de cima, título, borda de baixo
+
+    const card = (titulo: string, cor: string, filhos: RenderChildren[]) => (
+      <Box key={titulo} flexDirection="column" borderStyle="round" borderColor={cor} paddingX={1} width={colW}>
+        <Text bold color={cor}>
+          {titulo}
+        </Text>
+        {filhos}
+      </Box>
+    )
+    const linha = (rotulo: string, barraEl: RenderChildren, valor: string, corValor?: string) => (
+      <Box key={rotulo} flexDirection="row">
+        <Box width={ROT} flexShrink={0}>
+          <Text dimColor>{cortar(rotulo, ROT - 1)}</Text>
+        </Box>
+        <Box width={W} flexShrink={0} flexDirection="row">
+          {barraEl}
+        </Box>
+        <Box width={VALW} flexShrink={0}>
+          <Text color={corValor}> {cortar(valor, VALW - 1)}</Text>
+        </Box>
+      </Box>
+    )
+    const barraEl = (pct: number, cor: string, marca: number | null = null) =>
+      segmentosBarra(pct, marca, W).map(s => <Text {...corDoSegmento(s, cor)}>{s.t}</Text>)
+    const vazio = (k: string) => <Text key={k}> </Text>
+
+    // --- Sua cota da semana (sempre inteira) ---
+    const usadoHoje = l && l.semanaPct !== null && l.hojeInicioPct !== null ? Math.max(0, l.semanaPct - l.hojeInicioPct) : null
+    const corS = l ? corSemana(l.semanaPct, l.acabaEm, usadoHoje, l.orcamentoHoje) : 'subtle'
+    const marca = l && l.hojeInicioPct !== null && l.orcamentoHoje !== null ? l.hojeInicioPct + l.orcamentoHoje : null
+    const frase = l ? fraseSemana(l) : { texto: 'Aguardando a primeira resposta da API.', cor: 'subtle' }
+    const reset = l?.semanaReset ? Date.parse(l.semanaReset) : null
+    const folgado = R >= 24
+    const semanaLinhas: RenderChildren[] = []
+    if (l?.semanaPct == null) {
+      semanaLinhas.push(<Text dimColor>{cortar('Sem dados de cota ainda: aparecem depois da primeira resposta.', dentro)}</Text>)
+    } else {
+      semanaLinhas.push(linha('semana', barraEl(l.semanaPct, corS, marca), fmtPct(l.semanaPct), corS))
+      if (l.orcamentoHoje !== null && usadoHoje !== null) {
+        semanaLinhas.push(
+          linha(
+            'hoje',
+            barraEl(Math.min(100, (usadoHoje / Math.max(0.1, l.orcamentoHoje)) * 100), corS),
+            `${fmtPct(usadoHoje)} de ${fmtPct(l.orcamentoHoje)}`,
+            corS,
+          ),
+        )
+      }
+      if (l.cincoHorasPct !== null) {
+        semanaLinhas.push(
+          linha(
+            'janela de 5h',
+            barraEl(l.cincoHorasPct, corJanela(l.cincoHorasPct)),
+            `${fmtPct(l.cincoHorasPct)}${l.cincoHorasReset ? ` · libera ${horaSP(Date.parse(l.cincoHorasReset))}` : ''}`,
+            corJanela(l.cincoHorasPct),
+          ),
+        )
+      }
+      if (folgado) semanaLinhas.push(vazio('s-vazio'))
+      semanaLinhas.push(<Text color={frase.cor}>{cortar(frase.texto, dentro)}</Text>)
+      semanaLinhas.push(
+        <Text dimColor>
+          {cortar(
+            `${reset !== null ? `Volta ${quando(reset)}` : ''}${
+              l.diasUteis !== null ? ` · ${l.diasUteis} dia${l.diasUteis === 1 ? '' : 's'} de trabalho até lá` : ''
+            }`,
+            dentro,
+          )}
+        </Text>,
+      )
+      if (folgado && marca !== null) {
+        semanaLinhas.push(<Text dimColor>{cortar(`┃ na barra = até onde a semana pode ir hoje (${fmtPct(Math.min(100, marca))})`, dentro)}</Text>)
+      }
+    }
+    const cardSemana = card('SUA COTA DA SEMANA', corS, semanaLinhas)
+    const altSemana = MOLDURA + semanaLinhas.length
+
+    // --- Contexto: o gráfico encolhe antes de sumir ---
+    const montarContexto = (max: number) => {
+      const corC = corContexto(l?.ctxPct ?? null)
+      const janela = ctx?.janela ?? l?.ctxJanela ?? 1
+      const itens: RenderChildren[] = [
+        linha(
+          'ocupado',
+          barraEl(l?.ctxPct ?? 0, corC),
+          l?.ctxTokens == null ? '—' : `${l.ctxPct ?? 0}% · ${fmt(l.ctxTokens)} de ${fmt(l.ctxJanela)}`,
+          corC,
+        ),
+      ]
+      let resta = max - 1
+      const ALT = resta >= 12 ? 6 : resta >= 8 ? 4 : 0
+      if (ALT > 0) {
+        const pontos = historico.slice(-Math.max(8, dentro - 5)).map(p => p.pct)
+        itens.push(vazio('c-vazio1'))
+        if (pontos.length === 0) {
+          itens.push(<Text dimColor>{cortar('O gráfico turno a turno aparece a partir da próxima resposta.', dentro)}</Text>)
+          resta -= 2
+        } else {
+          const grafico = graficoContexto(pontos, ALT)
+          const limiar = ALT - 1 - Math.min(ALT - 1, Math.floor(0.7 * ALT))
+          const eixo = (i: number) => (i === 0 ? '100%' : i === limiar ? '70%' : i === ALT - 1 ? '0%' : '')
+          grafico.forEach((segs, i) =>
+            itens.push(
+              <Box key={`g${i}`} flexDirection="row">
+                <Box width={5} flexShrink={0}>
+                  <Text dimColor>{eixo(i).padStart(4)}</Text>
+                </Box>
+                {segs.map(c => (
+                  <Text {...corDaCelula(c)}>{c.t}</Text>
+                ))}
+              </Box>,
+            ),
+          )
+          itens.push(<Text dimColor>{cortar('     cada coluna é um turno · passou dos 70%: /compact ou sessão nova', dentro)}</Text>)
+          resta -= ALT + 2
+        }
+      }
+      const cats = ctx?.categorias ?? []
+      if (cats.length > 0 && resta >= 3) {
+        const maxCat = Math.max(1, ...cats.map(c => c.tokens))
+        const n = Math.min(5, cats.length, resta - 1)
+        itens.push(vazio('c-vazio2'))
+        cats.slice(0, n).forEach(c =>
+          itens.push(linha(c.nome, barraEl((c.tokens / maxCat) * 100, c.cor), `${fmt(c.tokens)} · ${Math.round((c.tokens / janela) * 100)}%`)),
+        )
+        resta -= n + 1
+      }
+      const mcp = ctx?.mcp ?? []
+      if (mcp.length > 0 && resta >= 3) {
+        const n = Math.min(4, mcp.length, resta - 1)
+        itens.push(<Text dimColor>MCP carregado (pesa em toda mensagem):</Text>)
+        mcp.slice(0, n).forEach(m =>
+          itens.push(
+            <Box key={`mcp-${m.servidor}`} flexDirection="row">
+              <Box width={ROT} flexShrink={0}>
+                <Text color={m.usado ? 'success' : 'warning'}>{m.usado ? '  ✓ usado' : '  ○ sem uso'}</Text>
+              </Box>
+              <Text>{cortar(`${m.servidor} · ${fmt(m.tokens)}`, dentro - ROT)}</Text>
+            </Box>,
+          ),
+        )
+      }
+      return { el: card('CONTEXTO · o que cada mensagem relê', corC, itens), alt: MOLDURA + itens.length }
+    }
+
+    // --- Esta sessão: as etapas mais recentes que couberem ---
+    const montarSessao = (max: number) => {
+      const itens: RenderChildren[] = []
+      const guia = max >= 9
+      const comSubs = subs.length > 0 && max >= 12
+      const nSubs = comSubs ? Math.min(3, subs.length) : 0
+      const k = Math.max(1, max - (guia ? 4 : 0) - (comSubs ? nSubs + 1 : 0))
+      const maxEtapa = Math.max(1, ...etapas.map(t => t.entrada + t.saida))
+      if (etapas.length === 0) itens.push(<Text dimColor>Nenhum turno ainda.</Text>)
+      etapas.slice(-k).forEach(t =>
+        itens.push(
+          linha(
+            `#${t.n} ${t.hora} ${t.modelo}`,
+            segmentosBarra(((t.entrada + t.saida) / maxEtapa) * 100, null, W).map(s => (
+              <Text {...corDoSegmento(s, corModelo(t.modelo))}>{s.t}</Text>
+            )),
+            `${fmt(t.entrada + t.saida)}${t.agente ? ' (sub)' : t.ferramentas ? ` · ${t.ferramentas} ferr.` : ''}`,
+          ),
+        ),
+      )
+      if (comSubs) {
+        const maxSub = Math.max(1, ...subs.map(s => s.tokens))
+        itens.push(<Text dimColor>Subagentes:</Text>)
+        subs.slice(-nSubs).forEach(s =>
+          itens.push(
+            linha(
+              s.rotulo,
+              segmentosBarra((s.tokens / maxSub) * 100, null, W).map(g => (
+                <Text {...corDoSegmento(g, corModelo(s.modelo))}>{g.t}</Text>
+              )),
+              `${fmt(s.tokens)} · ${s.modelo}`,
+            ),
+          ),
+        )
+      }
+      if (guia) {
+        itens.push(<Text dimColor>Qual modelo usar:</Text>)
+        ;(
+          [
+            ['opus', 'tarefa difícil, código grande, decisão'],
+            ['sonnet', 'o dia a dia'],
+            ['haiku', 'texto curto, tradução, formatação'],
+          ] as const
+        ).forEach(([m, uso]) =>
+          itens.push(
+            <Box key={`guia-${m}`} flexDirection="row">
+              <Box width={ROT} flexShrink={0}>
+                <Text color={corModelo(m)}>{`  ■ ${m}`}</Text>
+              </Box>
+              <Text dimColor>{cortar(uso, dentro - ROT)}</Text>
+            </Box>,
+          ),
+        )
+      }
+      return { el: card('ESTA SESSÃO · tokens por etapa', 'claude', itens), alt: MOLDURA + itens.length }
+    }
+
+    // --- Últimos 7 dias (só entra inteiro) ---
+    const ALT_DIAS = MOLDURA + 8
+    const montarDias = () => {
+      const totais = semana.map(d => Object.values(d.porModelo).reduce((a, b) => a + b, 0))
+      const maxDia = Math.max(1, ...totais)
+      const modelos = [...new Set(semana.flatMap(d => Object.keys(d.porModelo)))]
+      const itens: RenderChildren[] = semana.map((d, i) => {
+        const total = totais[i] ?? 0
+        const w = Math.round((total / maxDia) * W)
+        const partes = Object.entries(d.porModelo)
+          .filter(([, v]) => v > 0)
+          .sort((a, b) => b[1] - a[1])
+        const ms = Date.parse(`${d.dia}T15:00:00Z`)
+        return (
+          <Box key={d.dia} flexDirection="row">
+            <Box width={ROT} flexShrink={0}>
+              <Text dimColor>{`${diaDaSemana(ms)} ${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}`}</Text>
+            </Box>
+            <Box width={W} flexShrink={0} flexDirection="row">
+              {partes.map(([m, v]) => (
+                <Text color={corModelo(m)}>{'█'.repeat(Math.max(1, Math.round((v / Math.max(1, total)) * w)))}</Text>
+              ))}
+            </Box>
+            <Text dimColor> {total === 0 ? '—' : fmt(total)}</Text>
+          </Box>
+        )
+      })
+      itens.push(
+        modelos.length > 0 ? (
+          <Box key="legenda" flexDirection="row">
+            <Box width={ROT} flexShrink={0}>
+              <Text dimColor>tokens*</Text>
+            </Box>
+            {modelos.map(m => (
+              <Text color={corModelo(m)}>■ {m}  </Text>
+            ))}
+          </Box>
+        ) : (
+          <Text dimColor>Lendo o histórico em segundo plano…</Text>
+        ),
+      )
+      return card('ÚLTIMOS 7 DIAS · esta máquina', 'suggestion', itens)
+    }
+
+    const opcao = (m: Modo, rotulo: string, tecla: string) => (
+      <Button
+        key={`modo-${m}`}
+        plain
+        hotkey={tecla}
+        dimColor={prefs.modo !== m}
+        label={`${prefs.modo === m ? '●' : '○'} ${rotulo}`}
+        onPress={() => mudarPrefs($, p => ({ ...p, modo: m }))}
+      />
+    )
+    const controles = (
+      <Box key="controles" flexDirection="row" gap={2}>
+        <Text dimColor>barra:</Text>
+        {opcao('completo', 'completa', '1')}
+        {opcao('dicas', 'só dicas', '2')}
+        {opcao('desligado', 'desligada', '3')}
+        <Text dimColor>│</Text>
+        <Button
+          key="fixar"
+          plain
+          hotkey="f"
+          dimColor={!prefs.painelFixo}
+          label={`${prefs.painelFixo ? '■' : '□'} painel fixo`}
+          onPress={() => mudarPrefs($, p => ({ ...p, painelFixo: !p.painelFixo }))}
+        />
+      </Box>
+    )
+
+    if (duas) {
+      // Esquerda: cota + sessão. Direita: contexto + 7 dias (se couber).
+      const restoEsq = R - altSemana - MOLDURA
+      const sessao = restoEsq >= 2 ? montarSessao(restoEsq) : null
+      const temDias = R - ALT_DIAS - MOLDURA >= 9
+      const contexto = montarContexto(R - (temDias ? ALT_DIAS : 0) - MOLDURA)
+      return (
+        <Box flexDirection="column">
+          {controles}
+          <Box flexDirection="row" gap={1}>
+            <Box flexDirection="column" width={colW}>
+              {cardSemana}
+              {sessao?.el ?? null}
+            </Box>
+            <Box flexDirection="column" width={colW}>
+              {contexto.el}
+              {temDias ? montarDias() : null}
+            </Box>
+          </Box>
+        </Box>
+      )
+    }
+
+    // Uma coluna: cota, contexto, sessão e 7 dias, na ordem, até acabar a altura.
+    let resta = R - altSemana
+    const contexto = resta - MOLDURA >= 4 ? montarContexto(Math.min(14, resta - MOLDURA)) : null
+    resta -= contexto?.alt ?? 0
+    const sessao = resta - MOLDURA >= 2 ? montarSessao(Math.min(8, resta - MOLDURA)) : null
+    resta -= sessao?.alt ?? 0
+    return (
+      <Box flexDirection="column">
+        {controles}
+        {cardSemana}
+        {contexto?.el ?? null}
+        {sessao?.el ?? null}
+        {resta >= ALT_DIAS ? montarDias() : null}
+      </Box>
+    )
+  })
+}

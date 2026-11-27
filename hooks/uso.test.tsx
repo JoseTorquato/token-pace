@@ -1,0 +1,321 @@
+import { expect, test } from 'claude-code/testing'
+
+import {
+  avaliarTarefa,
+  bytesUtf8,
+  diaSP,
+  diasUteisRestantes,
+  escolherDica,
+  fmt,
+  graficoContexto,
+  lerPedaco,
+  orcamentoDoDia,
+  preverFim,
+  segmentosBarra,
+} from './calculo'
+import type { Situacao } from './calculo'
+
+const linha = (id: string, ts: string, out: number) =>
+  JSON.stringify({
+    type: 'assistant',
+    timestamp: ts,
+    sessionId: 's1',
+    message: {
+      id,
+      model: 'claude-opus-5-5',
+      usage: { input_tokens: 10, output_tokens: out, cache_creation_input_tokens: 100, cache_read_input_tokens: 5000 },
+    },
+  })
+
+test('lê só linhas completas e conta cada resposta uma vez', async () => {
+  const texto = [
+    linha('a', '2026-11-26T15:00:00Z', 50),
+    linha('a', '2026-11-26T15:00:00Z', 50), // mesmo id: outro bloco da mesma resposta
+    linha('b', '2026-11-26T02:00:00Z', 7), // 23h do dia 25 em São Paulo
+    '{"type":"assistant","incompleta',
+  ].join('\n')
+  const r = lerPedaco(texto, null, 0)
+  expect(r.registros.length).toBe(2)
+  expect(r.registros[0]?.modelo).toBe('opus')
+  expect(r.registros[1]?.dia).toBe('2026-11-25')
+  expect(r.ultimoId).toBe('b')
+  expect(r.consumido).toBe(bytesUtf8(texto.slice(0, texto.lastIndexOf('\n') + 1)))
+  expect(lerPedaco(linha('b', '2026-11-26T02:00:00Z', 7) + '\n', 'b', 0).registros.length).toBe(0)
+})
+
+test('prevê o fim da cota por dias de trabalho, sem alarme no primeiro dia', async () => {
+  const reset = Date.parse('2026-11-28T12:00:00Z') // sáb 09h em SP; janela começou sáb 21
+  const quinta = Date.parse('2026-11-26T13:00:00Z') // 4 dias de trabalho corridos (seg a qui)
+  const iso = new Date(reset).toISOString()
+  // 85% em 4 dias (~21%/dia): sexta passa de 100%.
+  expect(diaSP(preverFim(85, iso, quinta) ?? 0)).toBe('2026-11-27')
+  // 60% em 4 dias (15%/dia): sexta fecha em 75%, não acaba.
+  expect(preverFim(60, iso, quinta)).toBe(null)
+  // Primeiro dia da janela (o caso do print: 9% onze horas depois do reset): sem previsão.
+  const resetQui = Date.parse('2026-12-03T13:00:00Z')
+  expect(preverFim(9, new Date(resetQui).toISOString(), Date.parse('2026-11-27T00:00:00Z'))).toBe(null)
+})
+
+test('orçamento do dia: quinta com reset sábado 09h tem 2 dias de trabalho', async () => {
+  const quinta = Date.parse('2026-11-26T13:00:00Z') // qui 10h em SP
+  const sabado = Date.parse('2026-11-28T12:00:00Z') // sáb 09h em SP
+  expect(diasUteisRestantes(quinta, sabado, false)).toBe(2)
+  expect(orcamentoDoDia(70, quinta, sabado, false).orcamento).toBe(15)
+  // Domingo, com reset na segunda às 9h: nada de dia útil antes do reset.
+  const domingo = Date.parse('2026-11-29T15:00:00Z')
+  const segunda = Date.parse('2026-11-30T12:00:00Z')
+  expect(orcamentoDoDia(80, domingo, segunda, false).orcamento).toBe(null)
+  // Quem trabalha no fim de semana conta o sábado quando o reset é à tarde.
+  expect(diasUteisRestantes(quinta, sabado, true)).toBe(2)
+  expect(diasUteisRestantes(quinta, Date.parse('2026-11-28T20:00:00Z'), true)).toBe(3)
+})
+
+const base: Situacao = {
+  agora: Date.parse('2026-11-26T13:00:00Z'),
+  ctxPct: 30,
+  semanaPct: 40,
+  semanaReset: '2026-11-28T12:00:00Z',
+  acabaEm: null,
+  hojeUsado: 2,
+  orcamentoHoje: 30,
+  cincoPct: 10,
+  cincoReset: '2026-11-26T18:00:00Z',
+  modelo: 'opus',
+  caroSeguidos: 0,
+  turnosSessao: 1,
+  ctxJanela: 200000,
+  mcpOcioso: { tokens: 0, nomes: [] },
+  primeiroTurnoDoDia: false,
+}
+
+test('dica: uma só, a mais urgente, e nunca repetida', async () => {
+  expect(escolherDica(base, new Set())).toBe(null)
+
+  const bomDia = escolherDica({ ...base, primeiroTurnoDoDia: true }, new Set())
+  expect(bomDia?.chave).toBe('bomdia:2026-11-26')
+  expect(bomDia?.texto).toContain('hoje cabem ~30%')
+
+  // Contexto alto e orçamento estourado juntos: a cota vem primeiro.
+  const s = { ...base, ctxPct: 88, hojeUsado: 31 }
+  const primeira = escolherDica(s, new Set())
+  expect(primeira?.chave).toBe('orc:2026-11-26')
+  const segunda = escolherDica(s, new Set([primeira?.chave ?? '']))
+  expect(segunda?.chave).toBe('ctx85')
+  expect(escolherDica(s, new Set(['orc:2026-11-26', 'ctx85', 'ctx70']))).toBe(null)
+
+  const cinco = escolherDica({ ...base, cincoPct: 84 }, new Set())
+  expect(cinco?.texto).toContain('libera às 15:00')
+})
+
+test('barra com marcador da meta do dia', async () => {
+  const segs = segmentosBarra(50, 75, 8)
+  expect(segs.map(s => s.t).join('')).toBe('████░┃░░')
+  expect(segs.map(s => s.tipo)).toEqual(['cheio', 'vazio', 'marca', 'vazio'])
+})
+
+test('formata em pt-BR e usa o fuso de São Paulo', async () => {
+  expect(fmt(1234)).toBe('1,2 mil')
+  expect(fmt(3456789)).toBe('3,5 mi')
+  expect(diaSP(Date.parse('2026-11-27T01:30:00Z'))).toBe('2026-11-26')
+})
+
+const LEITURA = {
+  ctxPct: 72,
+  ctxTokens: 144000,
+  ctxJanela: 200000,
+  custoUsd: 3.4,
+  cincoHorasPct: 20,
+  cincoHorasReset: '2026-11-26T18:00:00Z',
+  semanaPct: 48,
+  semanaReset: '2026-11-28T12:00:00Z',
+  acabaEm: null,
+  hojeInicioPct: 40,
+  orcamentoHoje: 30,
+  diasUteis: 2,
+  modelo: 'opus',
+}
+
+const semear = (on: any) =>
+  on('state.get', (_: unknown, e: any, next: any) =>
+    e.key === 'leitura'
+      ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
+      : e.key === 'dica'
+        ? { value: { value: { shape: 'dica-1', value: { texto: 'Contexto em 72%: teste', nivel: 'info' } }, version: 1 } }
+        : next(e),
+  )
+
+test('a barra mostra semana, orçamento de hoje, 5h, contexto e a dica', async ($, on) => {
+  semear(on)
+  const ui = await $.ui.mount({
+    plugin: 'uso-tokens',
+    component: 'AbovePrompt',
+    surface: 'terminal',
+    props: { hasSurvey: false },
+  } as any)
+  expect((await ui.find({ type: 'Text', text: /hoje 8% de 30%/ }))?.text).toContain('hoje 8% de 30%')
+  expect((await ui.find({ type: 'Text', text: /^20%$/ }))?.text).toBe('20%')
+  expect((await ui.find({ type: 'Text', text: /^72%$/ }))?.text).toBe('72%')
+  expect((await ui.find({ type: 'Text', text: /dica/ }))?.text).toContain('Contexto em 72%')
+  await ui.unmount()
+})
+
+test('o painel /uso desenha os quatro cartões em toda superfície', async ($, on) => {
+  semear(on)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'uso-tokens',
+      component: 'Pane',
+      requestId: 'mapa-uso',
+      surface,
+      props: {
+        title: 'Uso do Claude',
+        isFocused: false,
+        bodyColumns: 70,
+        placement: 'dock',
+        scroll: { offset: 0, bodyRows: 60 },
+        view: {},
+      },
+    } as any)
+    for (const t of ['SUA COTA DA SEMANA', 'CONTEXTO', 'ESTA SESSÃO', 'ÚLTIMOS 7 DIAS']) {
+      expect((await ui.find({ type: 'Text', text: new RegExp(t) }))?.text).toContain(t)
+    }
+    expect((await ui.find({ type: 'Text', text: /No ritmo/ }))?.text).toContain('No ritmo')
+    await ui.unmount()
+  }
+})
+
+test('avalia a tarefa: simples, complexa ou nenhuma', async () => {
+  expect(avaliarTarefa('traduz esse parágrafo para o inglês por favor').motivo).toBe('tradução')
+  expect(avaliarTarefa('me dá 5 títulos para esse vídeo sobre tubarões').tipo).toBe('simples')
+  expect(avaliarTarefa('o que é um webhook no n8n?').motivo).toBe('pergunta rápida')
+  expect(avaliarTarefa('refatora o motor de render para usar filas').tipo).toBe('complexa')
+  expect(avaliarTarefa('traduz o erro que aparece no deploy').tipo).toBe('complexa')
+  expect(avaliarTarefa('pode seguir').tipo).toBe('neutra')
+  expect(avaliarTarefa('vamos ajustar a cor do botão principal da tela').tipo).toBe('neutra')
+})
+
+test('gráfico do contexto: colunas por turno e a linha dos 70%', async () => {
+  const g = graficoContexto([10, 50, 90], 4)
+  expect(g.length).toBe(4)
+  // Linha de cima: só a coluna de 90% chega lá (parcial).
+  expect(g[0]?.map(c => c.t).join('')).toBe('  ▅')
+  // Linha do limiar (70% de 4 = linha 2 de baixo): tracejada onde não há barra.
+  expect(g[1]?.map(c => c.t).join('')).toBe('──█')
+  expect(g[1]?.[1]?.cor).toBe('error')
+  expect(g[3]?.map(c => c.t).join('')).toBe('▃██')
+  expect(g[3]?.[0]?.cor).toBe('success')
+})
+
+test('tarefa simples no Opus: pergunta e, se aceitar, o turno vai para o Sonnet', async ($, on) => {
+  let pergunta = ''
+  let modeloDoPasso = ''
+  const loja = new Map<string, unknown>()
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('clock.now', () => ({ value: Date.parse('2026-11-26T13:00:00Z') }))
+  on('store.get', (_, e: any) => ({ value: loja.get(e.key) }) as any)
+  on('store.set', (_, e: any) => {
+    loja.set(e.key, e.value)
+    return { value: {} } as any
+  })
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e: any) => {
+    const q = e.questions?.[0]?.question ?? ''
+    pergunta = q
+    return { result: { questions: e.questions, answers: { [q]: 'Usar Sonnet nesta' } } } as any
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as any)
+  on('turn.step', async function* (_, e) {
+    modeloDoPasso = e.model
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as any
+  })
+
+  await $.prompt.submit({ text: 'traduz esse parágrafo para o inglês por favor', wait: false } as any)
+  expect(pergunta).toContain('Parece uma tarefa simples (tradução)')
+
+  await $.turn.start({ text: 'x', turnId: 't1' } as any)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 1 } as any)) {
+    // consome o stream
+  }
+  expect(modeloDoPasso).toBe('sonnet')
+})
+
+test('terminal largo: o painel vem em duas colunas, sem erro', async ($, on) => {
+  semear(on)
+  const ui = await $.ui.mount({
+    plugin: 'uso-tokens',
+    component: 'Pane',
+    requestId: 'mapa-uso',
+    surface: 'terminal',
+    props: { title: 'Uso do Claude', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 14 }, view: {} },
+  } as any)
+  // 14 linhas, como no print: cota, sessão e contexto aparecem; os 7 dias ficam de fora.
+  for (const t of ['SUA COTA DA SEMANA', 'CONTEXTO', 'ESTA SESSÃO']) {
+    expect((await ui.find({ type: 'Text', text: new RegExp(t) }))?.text).toContain(t)
+  }
+  expect(await ui.find({ type: 'Text', text: /ÚLTIMOS 7 DIAS/ })).toBeUndefined()
+  await ui.unmount()
+
+  // Com 30 linhas, tudo entra.
+  const alto = await $.ui.mount({
+    plugin: 'uso-tokens',
+    component: 'Pane',
+    requestId: 'mapa-uso',
+    surface: 'terminal',
+    props: { title: 'Uso do Claude', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+  } as any)
+  for (const t of ['SUA COTA DA SEMANA', 'CONTEXTO', 'ESTA SESSÃO', 'ÚLTIMOS 7 DIAS', 'Qual modelo usar']) {
+    expect((await alto.find({ type: 'Text', text: new RegExp(t) }))?.text).toContain(t)
+  }
+  await alto.unmount()
+})
+
+const comModo = (on: any, modo: string) =>
+  on('state.get', (_: unknown, e: any, next: any) =>
+    e.key === 'prefs'
+      ? { value: { value: { shape: 'prefs-1', value: { modo, painelFixo: false } }, version: 1 } }
+      : e.key === 'leitura'
+        ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
+        : e.key === 'dica'
+          ? { value: { value: { shape: 'dica-1', value: { texto: 'Contexto em 72%: teste', nivel: 'info' } }, version: 1 } }
+          : next(e),
+  )
+
+const BANDA = { plugin: 'uso-tokens', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false } } as any
+
+test('modo "só dicas": a barra mostra só a linha da dica', async ($, on) => {
+  comModo(on, 'dicas')
+  const ui = await $.ui.mount(BANDA)
+  expect((await ui.find({ type: 'Text', text: /dica/ }))?.text).toContain('Contexto em 72%')
+  expect(await ui.find({ type: 'Text', text: /semana/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('modo "desligado": nada do mod acima do prompt', async ($, on) => {
+  comModo(on, 'desligado')
+  const ui = await $.ui.mount(BANDA)
+  expect(await ui.find({ type: 'Text', text: /dica|semana/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('o painel tem os controles e um toque troca o modo', async ($, on) => {
+  semear(on)
+  let gravado: unknown = null
+  on('store.set', (_, e: any) => {
+    gravado = e.value
+    return { value: {} } as any
+  })
+  const ui = await $.ui.mount({
+    plugin: 'uso-tokens',
+    component: 'Pane',
+    requestId: 'mapa-uso',
+    surface: 'terminal',
+    props: { title: 'Uso do Claude', isFocused: true, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+  } as any)
+  const dicas = await ui.find({ type: 'Button', key: 'modo-dicas' })
+  expect(dicas?.props.label).toBe('○ só dicas')
+  await ui.press({ key: 'modo-dicas' })
+  expect((await ui.find({ type: 'Button', key: 'modo-dicas' }))?.props.label).toBe('● só dicas')
+  // A escolha fica guardada para as próximas sessões.
+  expect(gravado).toEqual({ modo: 'dicas', painelFixo: false })
+  await ui.unmount()
+})

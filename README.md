@@ -1,0 +1,87 @@
+# uso-tokens
+
+Para quem usa o Claude Code no plano Pro (ou Max) e não quer ver a cota semanal acabar na quinta com o reset só no sábado.
+
+## Instalar
+
+No terminal, dentro do Claude Code:
+
+```
+/plugin install uso-tokens --marketplace JoseTorquato/token-pace
+```
+
+Responda `y` para adicionar a fonte e aperte Enter para instalar só para você. A barra já aparece na sessão atual.
+
+Pelo shell, fora do Claude Code:
+
+```
+claude plugin install uso-tokens --marketplace JoseTorquato/token-pace
+```
+
+No app desktop, onde o `/plugin` não roda: clique no + ao lado da caixa de mensagem, depois em **Plugins** e em **Add marketplace**, informe `JoseTorquato/token-pace` e clique em **Add plugin**.
+
+## Do seu jeito
+
+| Comando | O que faz |
+| --- | --- |
+| `/uso` | Abre o painel; de novo, fecha |
+| `/uso completo` | Barra com os números (cota, contexto, modelo) e as dicas. É o padrão |
+| `/uso dicas` | Só a linha de dica, quando houver algo a dizer |
+| `/uso desligado` | Sem barra, sem dicas, sem perguntas. O `/uso` continua abrindo o painel |
+| `/uso fixar` | O painel abre sozinho em toda sessão (de novo, solta) |
+
+As mesmas opções ficam no topo do painel, como botões: teclas `1` completa, `2` só dicas, `3` desligada, `f` painel fixo. A escolha fica guardada para as próximas sessões.
+
+## O que aparece
+
+**Barra acima do prompt**, sempre visível:
+
+```
+semana ███████┃░░░░ 62% · hoje 9% de 15% │ 5h 23% │ contexto 41% │ modelo opus │ sessão 380 mil tok │ /uso
+dica · Contexto em 72%: cada mensagem relê tudo e gasta mais cota. Mudou de assunto? /clear. ...
+```
+
+- `┃` marca até onde a semana pode ir hoje para a cota durar até o reset.
+- "hoje 9% de 15%" é o orçamento do dia: o que falta da cota dividido pelos dias de trabalho até o reset.
+- As cores seguem o ritmo. Verde está no ritmo, amarelo está perto do orçamento do dia e vermelho passou dele ou a cota vai faltar.
+
+**`/uso`** abre o painel, dividido em quatro partes:
+
+1. **Sua cota da semana**: semana, hoje (contra o orçamento) e janela de 5h, com o dia e a hora em que a cota volta.
+2. **Contexto**: gráfico do contexto turno a turno, com uma linha nos 70%. Mostra também o que ocupa a janela (conversa, ferramentas, MCP, memória) e quais servidores MCP estão carregados sem uso.
+3. **Esta sessão**: tokens por etapa (turno) e por subagente, mais um guia rápido de qual modelo usar para cada tipo de tarefa.
+4. **Últimos 7 dias**: tokens por dia e por modelo, lidos dos JSONL em `~/.claude/projects`.
+
+## Dicas na hora certa
+
+No máximo uma por turno, com o que pode travar o trabalho primeiro. Cada uma aparece uma vez (por dia, por janela ou por sessão), na linha "dica", até a próxima mensagem. As de cota (1 a 4) também aparecem como aviso flutuante.
+
+1. Cota semanal em 90% ou mais
+2. Janela de 5h em 80% ou mais, com a hora em que libera
+3. "Nesse passo a cota semanal acaba quinta, antes de voltar"
+4. Orçamento de hoje esgotado
+5. Contexto em 85% e depois em 70%: `/compact` ou `/clear`
+6. Servidores MCP carregados e sem uso ocupando contexto
+7. Três tarefas pequenas seguidas no Opus: `/model sonnet`
+8. Primeira resposta do dia: quanto cabe hoje
+
+## "Tem certeza desse modelo para essa tarefa?"
+
+Quando a mensagem parece simples (tradução, resumo, legenda, título, formatação, pergunta rápida, git) e você está no Opus, o mod pergunta antes de enviar se quer responder com o Sonnet. As opções são três:
+
+- **Usar Sonnet nesta**: só essa resposta vai para o Sonnet. O `/model` continua o mesmo.
+- **Manter**: segue no modelo atual.
+- **Não perguntar hoje**: a pergunta não volta mais naquele dia.
+
+A pergunta aparece no máximo uma vez a cada 15 minutos. Com a conversa já grande (mais de 60 mil tokens de contexto), ela não aparece, porque trocar de modelo nessa hora relê tudo sem cache e sairia mais caro. No lugar dela vem uma dica para abrir uma sessão nova. Se a tarefa parece pesada e você está no Haiku, aparece uma dica sugerindo o Sonnet.
+
+## Privacidade
+
+Tudo fica na máquina e nada é enviado para lugar nenhum. Dos JSONL, o mod lê só os números de uso. O texto da mensagem que você envia é olhado por regras simples na própria máquina, só para saber se a tarefa é simples. Ele não é guardado nem mandado para nenhum modelo.
+
+## Configuração
+
+Em `/config`:
+
+- `trabalhaFimDeSemana`: conta sábado e domingo no orçamento. Padrão: desligado.
+- `diasHistorico`: quantos dias o gráfico lê. Padrão: 8.

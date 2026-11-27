@@ -1,0 +1,459 @@
+// Funções puras: leitura dos JSONL, ritmo da cota, escolha da dica e formatação pt-BR.
+
+/** [entrada, saída, cache escrito, cache lido] */
+export type Quatro = [number, number, number, number]
+
+export type Registro = {
+  id: string
+  dia: string
+  sessao: string
+  modelo: string
+  t: Quatro
+}
+
+const FUSO_MS = -3 * 3600 * 1000 // America/Sao_Paulo, sem horário de verão desde 2019
+const DIA_MS = 24 * 3600 * 1000
+
+/** Data local de São Paulo (AAAA-MM-DD) de um instante. */
+export function diaSP(ms: number): string {
+  return new Date(ms + FUSO_MS).toISOString().slice(0, 10)
+}
+
+export function horaSP(ms: number): string {
+  return new Date(ms + FUSO_MS).toISOString().slice(11, 16)
+}
+
+const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+const SEMANA_LONGA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
+
+export function diaDaSemana(ms: number, longo = false): string {
+  const d = new Date(ms + FUSO_MS).getUTCDay()
+  return (longo ? SEMANA_LONGA : SEMANA)[d] ?? ''
+}
+
+/** "sáb 09:00" */
+export function quando(ms: number): string {
+  return `${diaDaSemana(ms)} ${horaSP(ms)}`
+}
+
+/** Tamanho em bytes UTF-8 de um texto, sem TextEncoder. */
+export function bytesUtf8(s: string): number {
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c >= 0xd800 && c <= 0xdbff) {
+      n += 4
+      i++
+    } else n += 3
+  }
+  return n
+}
+
+/**
+ * Lê um pedaço de JSONL: só as linhas completas (até o último \n).
+ * As linhas de uma mesma resposta se repetem (uma por bloco) com o mesmo
+ * `message.id`, então só a primeira conta; `ultimoId` atravessa pedaços.
+ */
+export function lerPedaco(
+  texto: string,
+  ultimoId: string | null,
+  desdeMs: number,
+): { consumido: number; registros: Registro[]; ultimoId: string | null } {
+  const fim = texto.lastIndexOf('\n')
+  if (fim < 0) return { consumido: 0, registros: [], ultimoId }
+  const completo = texto.slice(0, fim + 1)
+  const registros: Registro[] = []
+  let id = ultimoId
+  for (const linha of completo.split('\n')) {
+    if (!linha.includes('"usage"') || !linha.includes('"assistant"')) continue
+    let d: any
+    try {
+      d = JSON.parse(linha)
+    } catch {
+      continue
+    }
+    const m = d?.message
+    const u = m?.usage
+    if (d?.type !== 'assistant' || !u || typeof m.id !== 'string') continue
+    if (m.id === id) continue
+    id = m.id
+    if (m.model === '<synthetic>') continue
+    const ms = Date.parse(d.timestamp)
+    if (!Number.isFinite(ms) || ms < desdeMs) continue
+    registros.push({
+      id: m.id,
+      dia: diaSP(ms),
+      sessao: String(d.sessionId ?? ''),
+      modelo: nomeModelo(String(m.model ?? '?')),
+      t: [
+        u.input_tokens ?? 0,
+        u.output_tokens ?? 0,
+        u.cache_creation_input_tokens ?? 0,
+        u.cache_read_input_tokens ?? 0,
+      ],
+    })
+  }
+  return { consumido: bytesUtf8(completo), registros, ultimoId: id }
+}
+
+/** `claude-opus-5-5` → `opus`; o que não reconhecer fica como veio. */
+export function nomeModelo(id: string): string {
+  const m = /(opus|sonnet|haiku|fable)/i.exec(id)
+  const g = m?.[1]
+  return g ? g.toLowerCase() : id
+}
+
+/** Soma `b` em `a`, no lugar. */
+export function somar4(a: Quatro, b: Quatro): void {
+  a[0] += b[0]
+  a[1] += b[1]
+  a[2] += b[2]
+  a[3] += b[3]
+}
+
+/** Tokens que pesam: entrada + saída + cache escrito (cache lido fica de fora). */
+export function pesados(t: Quatro): number {
+  return t[0] + t[1] + t[2]
+}
+
+// ---------- Ritmo da cota ----------
+
+/**
+ * Nesse ritmo, em que dia de trabalho a cota semanal chega a 100%? `null` se
+ * não chega antes do reset, ou se ainda é cedo para saber (primeiro dia da
+ * janela: aí vale o orçamento do dia). O ritmo é por dia de trabalho, não por
+ * hora corrida, para a noite e o fim de semana não distorcerem a conta.
+ */
+export function preverFim(pct: number, resetIso: string | null, agora: number, fimDeSemana = false): number | null {
+  if (resetIso === null || pct <= 0) return null
+  const reset = Date.parse(resetIso)
+  if (!Number.isFinite(reset)) return null
+  if (pct >= 100) return agora
+  const inicio = reset - 7 * DIA_MS
+  if (agora - inicio < DIA_MS) return null
+  const hoje = diaSP(agora)
+  let corridos = 0
+  for (let t = inicio; diaSP(t) <= hoje; t += DIA_MS) if (ehDiaUtil(t, fimDeSemana)) corridos++
+  const porDia = pct / Math.max(1, corridos)
+  const diaReset = diaSP(reset)
+  const resetCedo = Number(horaSP(reset).slice(0, 2)) < 12
+  const futuros: number[] = []
+  for (let i = 1; i <= 8; i++) {
+    const t = agora + i * DIA_MS
+    const d = diaSP(t)
+    if (d > diaReset || (d === diaReset && resetCedo)) break
+    if (ehDiaUtil(t, fimDeSemana)) futuros.push(t)
+  }
+  const precisa = (100 - pct) / porDia
+  if (precisa >= futuros.length) return null
+  const dia = futuros[Math.max(0, Math.ceil(precisa) - 1)] ?? agora
+  return Date.parse(`${diaSP(dia)}T18:00:00Z`) // 15h em São Paulo
+}
+
+export function ehDiaUtil(ms: number, fimDeSemana: boolean): boolean {
+  if (fimDeSemana) return true
+  const d = new Date(ms + FUSO_MS).getUTCDay()
+  return d !== 0 && d !== 6
+}
+
+/**
+ * Dias úteis de hoje (inclusive) até o reset. O dia do próprio reset só conta
+ * quando é hoje ou quando o reset cai à tarde (antes disso não dá pra usar).
+ */
+export function diasUteisRestantes(agora: number, reset: number, fimDeSemana: boolean): number {
+  const diaReset = diaSP(reset)
+  const resetCedo = Number(horaSP(reset).slice(0, 2)) < 12
+  let n = 0
+  for (let i = 0; i <= 8; i++) {
+    const t = agora + i * DIA_MS
+    const d = diaSP(t)
+    if (d > diaReset) break
+    if (d === diaReset && i > 0 && resetCedo) break
+    if (ehDiaUtil(t, fimDeSemana)) n++
+  }
+  return n
+}
+
+/** Pontos % da semana que cabem hoje; null quando hoje não é dia útil. */
+export function orcamentoDoDia(
+  inicioPct: number,
+  agora: number,
+  reset: number,
+  fimDeSemana: boolean,
+): { orcamento: number | null; dias: number } {
+  const dias = diasUteisRestantes(agora, reset, fimDeSemana)
+  if (!ehDiaUtil(agora, fimDeSemana) || dias === 0) return { orcamento: null, dias }
+  const resto = Math.max(0, 100 - inicioPct)
+  return { orcamento: Math.round((resto / dias) * 10) / 10, dias }
+}
+
+// ---------- Dicas: qual mostrar agora ----------
+
+export type Situacao = {
+  agora: number
+  ctxPct: number | null
+  semanaPct: number | null
+  semanaReset: string | null
+  acabaEm: number | null
+  hojeUsado: number | null
+  orcamentoHoje: number | null
+  cincoPct: number | null
+  cincoReset: string | null
+  modelo: string
+  caroSeguidos: number
+  turnosSessao: number
+  ctxJanela: number
+  mcpOcioso: { tokens: number; nomes: string[] }
+  primeiroTurnoDoDia: boolean
+}
+
+export type DicaEscolhida = { chave: string; texto: string; nivel: 'info' | 'alerta' }
+
+/**
+ * A dica mais importante que ainda não foi dada, ou nenhuma. Uma por turno:
+ * primeiro o que pode travar o trabalho (cota), depois o que gasta à toa.
+ * Chaves com ":" valem por dia ou por janela; as outras, pela sessão.
+ */
+export function escolherDica(s: Situacao, dadas: ReadonlySet<string>): DicaEscolhida | null {
+  const hoje = diaSP(s.agora)
+  const reset = s.semanaReset ? Date.parse(s.semanaReset) : null
+  const opcoes: (DicaEscolhida | null)[] = [
+    s.semanaPct !== null && s.semanaPct >= 90 && reset !== null
+      ? {
+          chave: `semana90:${s.semanaReset}`,
+          nivel: 'alerta',
+          texto: `Cota semanal em ${s.semanaPct}%, volta ${quando(reset)}. Guarde para o essencial: sonnet ou haiku, sessões curtas, /clear entre assuntos.`,
+        }
+      : null,
+    s.cincoPct !== null && s.cincoPct >= 80 && s.cincoReset
+      ? {
+          chave: `5h:${s.cincoReset}`,
+          nivel: 'alerta',
+          texto: `Janela de 5h em ${s.cincoPct}%, libera às ${horaSP(Date.parse(s.cincoReset))}. Bom momento para uma pausa ou para um modelo mais leve.`,
+        }
+      : null,
+    s.acabaEm !== null && reset !== null
+      ? {
+          chave: `fim:${hoje}`,
+          nivel: 'alerta',
+          texto: `Nesse passo a cota semanal acaba ${diaDaSemana(s.acabaEm, true)}, antes de voltar (${quando(reset)}).${
+            s.orcamentoHoje !== null ? ` Para chegar lá, hoje cabem ~${fmtPct(s.orcamentoHoje)}.` : ''
+          }`,
+        }
+      : null,
+    s.hojeUsado !== null && s.orcamentoHoje !== null && s.orcamentoHoje > 0 && s.hojeUsado >= s.orcamentoHoje
+      ? {
+          chave: `orc:${hoje}`,
+          nivel: 'alerta',
+          texto: `Você já usou o orçamento de hoje (${fmtPct(s.hojeUsado)} de ${fmtPct(s.orcamentoHoje)} da semana). Daqui em diante está gastando a cota dos próximos dias.`,
+        }
+      : null,
+    s.ctxPct !== null && s.ctxPct >= 85
+      ? {
+          chave: 'ctx85',
+          nivel: 'alerta',
+          texto: `Contexto em ${s.ctxPct}%: cada mensagem relê tudo isso. Rode /compact agora, ou /clear se mudou de assunto.`,
+        }
+      : null,
+    s.ctxPct !== null && s.ctxPct >= 70
+      ? {
+          chave: 'ctx70',
+          nivel: 'info',
+          texto: `Contexto em ${s.ctxPct}%: cada mensagem relê tudo e gasta mais cota. Mudou de assunto? /clear. Mesmo assunto? /compact.`,
+        }
+      : null,
+    s.turnosSessao >= 5 && s.mcpOcioso.tokens >= s.ctxJanela * 0.05
+      ? {
+          chave: 'mcp',
+          nivel: 'info',
+          texto: `Servidores MCP sem uso nesta sessão ocupam ${fmt(s.mcpOcioso.tokens)} tokens em toda mensagem (${s.mcpOcioso.nomes.slice(0, 3).join(', ')}). Desligue o que não usa em /mcp.`,
+        }
+      : null,
+    s.caroSeguidos >= 3
+      ? {
+          chave: 'modelo',
+          nivel: 'info',
+          texto: `${s.caroSeguidos} tarefas pequenas seguidas no ${s.modelo}: /model sonnet ou haiku resolve gastando bem menos cota.`,
+        }
+      : null,
+    s.primeiroTurnoDoDia && s.semanaPct !== null && reset !== null
+      ? {
+          chave: `bomdia:${hoje}`,
+          nivel: 'info',
+          texto:
+            s.orcamentoHoje !== null
+              ? `Semana em ${s.semanaPct}%, volta ${quando(reset)}. Para chegar lá, hoje cabem ~${fmtPct(s.orcamentoHoje)}.`
+              : `Semana em ${s.semanaPct}%, volta ${quando(reset)}.`,
+        }
+      : null,
+  ]
+  for (const o of opcoes) if (o !== null && !dadas.has(o.chave)) return o
+  return null
+}
+
+// ---------- Formatação ----------
+
+/** 1234 → "1,2 mil"; 3456789 → "3,5 mi". */
+export function fmt(n: number): string {
+  if (n >= 1e6) return `${virgula(n / 1e6)} mi`
+  if (n >= 1e3) return `${virgula(n / 1e3)} mil`
+  return String(Math.round(n))
+}
+
+export function fmtPct(n: number): string {
+  return `${virgula(n)}%`
+}
+
+function virgula(x: number): string {
+  const s = x >= 100 ? String(Math.round(x)) : x.toFixed(1).replace(/\.0$/, '')
+  return s.replace('.', ',')
+}
+
+export function usd(n: number): string {
+  return `US$ ${n.toFixed(2).replace('.', ',')}`
+}
+
+export function barra(pct: number, largura: number): string {
+  const w = Math.max(1, largura)
+  const cheio = Math.min(w, Math.max(0, Math.round((pct / 100) * w)))
+  return '█'.repeat(cheio) + '░'.repeat(w - cheio)
+}
+
+export type Segmento = { t: string; tipo: 'cheio' | 'vazio' | 'marca' }
+
+/** Uma barra com um marcador opcional (onde você deveria estar). */
+export function segmentosBarra(pct: number, marca: number | null, largura: number): Segmento[] {
+  const w = Math.max(2, largura)
+  const cheio = Math.min(w, Math.max(0, Math.round((pct / 100) * w)))
+  const m = marca === null ? -1 : Math.min(w - 1, Math.max(0, Math.round((marca / 100) * w) - 1))
+  const out: Segmento[] = []
+  for (let i = 0; i < w; i++) {
+    const tipo = i === m ? 'marca' : i < cheio ? 'cheio' : 'vazio'
+    const ch = tipo === 'marca' ? '┃' : tipo === 'cheio' ? '█' : '░'
+    const ult = out[out.length - 1]
+    if (ult && ult.tipo === tipo) ult.t += ch
+    else out.push({ t: ch, tipo })
+  }
+  return out
+}
+
+const CATEGORIAS: [RegExp, string][] = [
+  [/mcp/i, 'MCP'],
+  [/message/i, 'Conversa'],
+  [/system prompt/i, 'Prompt sistema'],
+  [/system tool|^tools?$/i, 'Ferramentas'],
+  [/memory/i, 'CLAUDE.md'],
+  [/agent/i, 'Agentes'],
+  [/skill/i, 'Skills'],
+  [/command/i, 'Comandos'],
+]
+
+export function nomeCategoria(nome: string): string {
+  for (const [re, pt] of CATEGORIAS) if (re.test(nome)) return pt
+  return nome
+}
+
+export type Sinal = 'success' | 'warning' | 'error'
+
+export function corContexto(pct: number | null): Sinal {
+  if (pct === null || pct < 50) return 'success'
+  return pct < 70 ? 'warning' : 'error'
+}
+
+/** Verde no ritmo; amarelo perto do orçamento do dia; vermelho passou dele ou vai faltar. */
+export function corSemana(
+  pct: number | null,
+  acabaEm: number | null,
+  hojeUsado: number | null = null,
+  orcamento: number | null = null,
+): Sinal {
+  if (acabaEm !== null || (pct !== null && pct >= 90)) return 'error'
+  if (hojeUsado !== null && orcamento !== null && orcamento > 0) {
+    if (hojeUsado >= orcamento) return 'error'
+    if (hojeUsado >= orcamento * 0.75) return 'warning'
+    return 'success'
+  }
+  if (pct !== null && pct >= 70) return 'warning'
+  return 'success'
+}
+
+export function corJanela(pct: number | null): Sinal {
+  if (pct === null || pct < 60) return 'success'
+  return pct < 80 ? 'warning' : 'error'
+}
+
+// ---------- Tarefa x modelo ----------
+
+const SIMPLES: [RegExp, string][] = [
+  [/tradu[zçc]/i, 'tradução'],
+  [/\bresum[oaei]|\bsumari/i, 'resumo'],
+  [/reescrev|reformul|(melhor|revis)[ae] (o |esse |este )?texto/i, 'reescrever texto'],
+  [/ortografi|gramátic|corrig[ei]r? (o )?(texto|português|erros de digitação)/i, 'revisão de texto'],
+  [/\bformat[ae]r?\b|em tabela|em markdown|em json|em csv/i, 'formatação'],
+  [/\brenome(i|ar|ia)/i, 'renomear'],
+  [/\bo que (é|e|significa)\s|\bqual (é|e|a diferença)|\bcomo (se )?(escreve|diz)\s|\bquant[oa]s\s/i, 'pergunta rápida'],
+  [/\blegendas?\b|\bhashtags?\b|\bt[íi]tulos?\b|\bslogan/i, 'texto curto'],
+  [/\bcommit\b|\bgit (status|log|add|push|pull)\b/i, 'git'],
+  [/\bconvert[ae]r?\b/i, 'conversão'],
+]
+
+const COMPLEXAS =
+  /refator|arquitet|implement|cri[ae]r? (um|uma) (app|aplicativo|mod|site|sistema|api|projeto|plugin|agente)|\bdebug|depur|investig|planej|\bmigr[ae]|otimiz|não funciona|quebrou|\bbug\b|\berros?\b|\bspec\b|especifica[çc]|integra[çc]|deploy|seguran[çc]a|teste[s]? automatizad/i
+
+/** Olha a mensagem e diz se é tarefa simples (cabe num modelo leve), complexa ou nenhuma das duas. */
+export function avaliarTarefa(texto: string): { tipo: 'simples' | 'complexa' | 'neutra'; motivo: string } {
+  const t = texto.trim()
+  if (t.length < 15) return { tipo: 'neutra', motivo: '' }
+  const c = COMPLEXAS.exec(t)
+  if (c || t.includes('```') || t.length > 1500) {
+    return { tipo: 'complexa', motivo: c ? c[0].toLowerCase() : 'pedido longo' }
+  }
+  if (t.length <= 400) for (const [re, m] of SIMPLES) if (re.test(t)) return { tipo: 'simples', motivo: m }
+  return { tipo: 'neutra', motivo: '' }
+}
+
+// ---------- Gráfico do contexto por turno ----------
+
+export type Celula = { t: string; cor: Sinal | 'linha' | 'vazio' }
+
+/**
+ * Colunas de 0 a 100% (uma por turno), de cima para baixo, com uma linha
+ * tracejada no limiar. Cada linha vem em trechos da mesma cor.
+ */
+export function graficoContexto(pcts: readonly number[], altura: number, limiar = 70): Celula[][] {
+  const BLOCOS = ['', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']
+  const h = Math.max(2, altura)
+  const linhaLimiar = Math.min(h - 1, Math.floor((limiar / 100) * h))
+  const linhas: Celula[][] = []
+  for (let r = h - 1; r >= 0; r--) {
+    const segs: Celula[] = []
+    for (const p of pcts) {
+      const v = (Math.max(0, Math.min(100, p)) / 100) * h
+      let t = ''
+      let cor: Celula['cor']
+      if (v >= r + 1) t = '█'
+      else if (v > r) t = BLOCOS[Math.max(1, Math.round((v - r) * 8))] ?? '▁'
+      if (t !== '') cor = corContexto(p)
+      else if (r === linhaLimiar) {
+        t = '─'
+        cor = 'linha'
+      } else {
+        t = ' '
+        cor = 'vazio'
+      }
+      const ult = segs[segs.length - 1]
+      if (ult && ult.cor === cor) ult.t += t
+      else segs.push({ t, cor })
+    }
+    linhas.push(segs)
+  }
+  return linhas
+}
+
+/** Corta o texto para caber em `n` colunas. */
+export function cortar(s: string, n: number): string {
+  if (n <= 1) return ''
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s
+}
