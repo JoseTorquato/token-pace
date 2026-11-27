@@ -8,14 +8,17 @@ import {
   cortar,
   corJanela,
   corSemana,
+  definirIdioma,
   diaDaSemana,
-  diaSP,
+  diaLocal,
   escolherDica,
   fmt,
   fmtPct,
   graficoContexto,
-  horaSP,
+  horaLocal,
+  idioma,
   lerPedaco,
+  meioDia,
   nomeCategoria,
   nomeModelo,
   orcamentoDoDia,
@@ -24,9 +27,12 @@ import {
   quando,
   segmentosBarra,
   somar4,
+  T,
   usd,
 } from './calculo'
 import type { Celula, Quatro, Registro, Segmento } from './calculo'
+import { idiomaDoArgumento, idiomaDoLocal } from './i18n'
+import type { Idioma } from './i18n'
 
 const PAINEL = 'mapa-uso'
 const DIA_MS = 24 * 3600 * 1000
@@ -42,29 +48,32 @@ const semanaA = atom({ plugin: 'uso-tokens', key: 'semana' } as const, [], { sha
 const contextoA = atom({ plugin: 'uso-tokens', key: 'contexto' } as const, null, { shape: 'contexto-1' })
 const dicaA = atom({ plugin: 'uso-tokens', key: 'dica' } as const, null, { shape: 'dica-1' })
 const historicoA = atom({ plugin: 'uso-tokens', key: 'historico' } as const, [], { shape: 'hist-1' })
-const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false }
-const prefsA = atom({ plugin: 'uso-tokens', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-1' })
+const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false, idioma: 'auto' }
+const prefsA = atom({ plugin: 'uso-tokens', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-2' })
 
+/** O que a pessoa pode digitar depois de /uso, nos três idiomas. */
 const MODOS: Record<string, Modo> = {
   completo: 'completo',
   completa: 'completo',
   barra: 'completo',
   ligar: 'completo',
+  full: 'completo',
   on: 'completo',
   dicas: 'dicas',
   dica: 'dicas',
+  tips: 'dicas',
+  consejos: 'dicas',
   desligado: 'desligado',
   desligar: 'desligado',
   desliga: 'desligado',
   off: 'desligado',
+  apagado: 'desligado',
+  apagar: 'desligado',
 }
-const TEXTO_MODO: Record<Modo, string> = {
-  completo: 'Barra completa: números da cota, do contexto e do modelo, mais as dicas.',
-  dicas: 'Só dicas: a linha aparece apenas quando há algo a dizer.',
-  desligado: 'Desligado: sem barra, sem dicas e sem perguntas. O /uso continua abrindo o painel.',
-}
-const AJUDA =
-  'Como usar: /uso abre ou fecha o painel · /uso completo · /uso dicas · /uso desligado · /uso fixar (painel abre sozinho em toda sessão).'
+const FIXAR = ['fixar', 'fixo', 'pin', 'fijar']
+const SOLTAR = ['soltar', 'unpin']
+const PALAVRA_IDIOMA = ['idioma', 'language', 'lang', 'lingua', 'língua']
+const AJUDA = ['ajuda', 'help', 'ayuda', '?']
 
 /** O índice incremental dos JSONL, guardado em $.store entre sessões. */
 type Indice = {
@@ -86,7 +95,7 @@ const COR_MODELO: Record<string, string> = {
 const corModelo = (m: string) => COR_MODELO[m] ?? 'subtle'
 
 // Configuração e estado do módulo: recomeçam a cada reload.
-const cfg = { diasHistorico: 8, fimDeSemana: false }
+const cfg = { diasHistorico: 8, fimDeSemana: false, idiomaSistema: 'pt' as Idioma }
 const est = {
   ferramentasNoTurno: 0,
   nEtapa: 0,
@@ -102,6 +111,17 @@ const est = {
   trocaPendente: false,
   trocaTurno: null as string | null,
   ultimaPergunta: 0,
+}
+
+/** Põe em uso o idioma escolhido (ou o do sistema, em "auto"). */
+function aplicarIdioma(p: Prefs): void {
+  definirIdioma(p.idioma === 'auto' ? cfg.idiomaSistema : p.idioma)
+}
+
+async function usarIdioma($: EngineInterface): Promise<Prefs> {
+  const p = await read($, prefsA)
+  aplicarIdioma(p)
+  return p
 }
 
 async function raizProjetos($: EngineInterface): Promise<string> {
@@ -130,21 +150,23 @@ async function lerDiario($: EngineInterface, hoje: string): Promise<Diario> {
 }
 
 async function lerPrefs($: EngineInterface): Promise<Prefs> {
-  const v = (await $.store.get('prefs')) as Prefs | undefined
-  const modo = v && Object.values(MODOS).includes(v.modo) ? v.modo : PREFS_PADRAO.modo
-  return { modo, painelFixo: v?.painelFixo === true }
+  const v = (await $.store.get('prefs')) as Partial<Prefs> | undefined
+  const modo = v?.modo && Object.values(MODOS).includes(v.modo) ? v.modo : PREFS_PADRAO.modo
+  const escolhido = v?.idioma ? idiomaDoArgumento(v.idioma) : null
+  return { modo, painelFixo: v?.painelFixo === true, idioma: escolhido ?? 'auto' }
 }
 
 async function mudarPrefs($: EngineInterface, muda: (p: Prefs) => Prefs): Promise<Prefs> {
   const novo = muda(await read($, prefsA))
   await update($, prefsA, () => novo)
   await $.store.set('prefs', novo)
+  aplicarIdioma(novo)
   return novo
 }
 
 async function abrirPainel($: EngineInterface) {
   await atualizarContexto($).catch(() => null)
-  return $.ui.open({ id: PAINEL, title: 'Uso do Claude', rows: 30 })
+  return $.ui.open({ id: PAINEL, title: 'uso-tokens', rows: 30 })
 }
 
 // ---------- 1. Leitura dos JSONL (incremental) ----------
@@ -182,7 +204,7 @@ function somar(indice: Indice, r: Registro) {
 }
 
 function podar(indice: Indice, agora: number) {
-  const corte = diaSP(agora - GUARDA_DIAS * DIA_MS)
+  const corte = diaLocal(agora - GUARDA_DIAS * DIA_MS)
   for (const d of Object.keys(indice.dias)) if (d < corte) delete indice.dias[d]
   for (const [k, s] of Object.entries(indice.sessoes)) if (s.dia < corte) delete indice.sessoes[k]
   for (const [k, a] of Object.entries(indice.arquivos)) if (a.visto < corte) delete indice.arquivos[k]
@@ -195,7 +217,7 @@ async function varrer($: EngineInterface) {
     const agora = await $.clock.now()
     const desde = agora - cfg.diasHistorico * DIA_MS
     const indice = await lerIndice($)
-    const hoje = diaSP(agora)
+    const hoje = diaLocal(agora)
     const fila = (await listarArquivos($, desde)).filter(
       a => !indice.arquivos[a.caminho] || a.tamanho !== indice.arquivos[a.caminho]?.off,
     )
@@ -224,7 +246,7 @@ async function varrer($: EngineInterface) {
     await $.store.set('indice', indice)
     await publicarSemana($, indice, agora)
   } catch (erro) {
-    $.ui.log(`uso-tokens: a leitura dos JSONL parou: ${String(erro).slice(0, 200)}`)
+    $.ui.log(`uso-tokens: JSONL scan stopped: ${String(erro).slice(0, 200)}`)
   } finally {
     est.varrendo = false
   }
@@ -233,7 +255,7 @@ async function varrer($: EngineInterface) {
 async function publicarSemana($: EngineInterface, indice: Indice, agora: number) {
   const dias: DiaUso[] = []
   for (let i = 6; i >= 0; i--) {
-    const dia = diaSP(agora - i * DIA_MS)
+    const dia = diaLocal(agora - i * DIA_MS)
     const porModelo: Record<string, number> = {}
     for (const [m, q] of Object.entries(indice.dias[dia] ?? {})) porModelo[m] = pesados(q)
     dias.push({ dia, porModelo })
@@ -248,7 +270,7 @@ async function atualizarAoVivo($: EngineInterface): Promise<Leitura> {
   const agora = await $.clock.now()
   const semana = u.rateLimits.find(r => r.kind === 'seven_day') ?? null
   const cinco = u.rateLimits.find(r => r.kind === 'five_hour') ?? null
-  const diario = await lerDiario($, diaSP(agora))
+  const diario = await lerDiario($, diaLocal(agora))
 
   let orcamentoHoje: number | null = null
   let diasUteis: number | null = null
@@ -304,7 +326,7 @@ async function atualizarContexto($: EngineInterface): Promise<Contexto | null> {
   if (!b) return null
   const categorias = b.categories
     .filter(c => c.kind === 'used' && c.tokens > 0)
-    .map(c => ({ nome: nomeCategoria(c.name), tokens: c.tokens, cor: c.color }))
+    .map(c => ({ nome: c.name, tokens: c.tokens, cor: c.color }))
     .sort((x, y) => y.tokens - x.tokens)
   const livre = b.categories.filter(c => c.kind === 'free').reduce((n, c) => n + c.tokens, 0)
   const porServidor = new Map<string, { tokens: number; usado: boolean }>()
@@ -327,9 +349,9 @@ async function atualizarContexto($: EngineInterface): Promise<Contexto | null> {
 // ---------- 3. Dicas na hora certa (uma por turno, no máximo) ----------
 
 async function darDica($: EngineInterface, leitura: Leitura, ctx: Contexto | null) {
-  if ((await read($, prefsA)).modo === 'desligado') return
+  if ((await usarIdioma($)).modo === 'desligado') return
   const agora = await $.clock.now()
-  const diario = await lerDiario($, diaSP(agora))
+  const diario = await lerDiario($, diaLocal(agora))
   if ((leitura.ctxPct ?? 0) < 50) {
     // Compactou ou limpou: os avisos de contexto podem voltar.
     est.dadasSessao.delete('ctx70')
@@ -374,18 +396,18 @@ async function darDica($: EngineInterface, leitura: Leitura, ctx: Contexto | nul
 
 /** Tarefa simples no modelo caro? Pergunta. Tarefa complexa no Haiku? Avisa. */
 async function perguntarModelo($: EngineInterface, texto: string) {
-  if ((await read($, prefsA)).modo === 'desligado') return
+  if ((await usarIdioma($)).modo === 'desligado') return
+  const t = T()
   const av = avaliarTarefa(texto)
   if (av.tipo === 'neutra') return
   const modelo = nomeModelo(await $.session.model())
   const agora = await $.clock.now()
-  const diario = await lerDiario($, diaSP(agora))
+  const diario = await lerDiario($, diaLocal(agora))
 
   if (av.tipo === 'complexa' && modelo === 'haiku') {
     if (est.dadasSessao.has('haiku')) return
     est.dadasSessao.add('haiku')
-    const aviso = `Isso parece trabalho pesado (${av.motivo}) e você está no Haiku. Ele pode errar e o retrabalho sai mais caro: /model sonnet.`
-    await update($, dicaA, () => ({ texto: aviso, nivel: 'info' as const }))
+    await update($, dicaA, () => ({ texto: t.haikuPesado(av.motivo), nivel: 'info' as const }))
     return
   }
 
@@ -399,24 +421,20 @@ async function perguntarModelo($: EngineInterface, texto: string) {
   const l = await read($, leituraA)
   const ctxTok = l?.ctxTokens ?? 0
   if (ctxTok > 60000) {
-    const aviso = `Tarefa simples (${av.motivo}) numa conversa grande no ${modelo}. Trocar de modelo agora relê ${fmt(ctxTok)} tokens sem cache; para coisas assim, uma sessão nova no Sonnet sai mais barato.`
-    await update($, dicaA, () => ({ texto: aviso, nivel: 'info' as const }))
+    await update($, dicaA, () => ({ texto: t.conversaGrande(av.motivo, modelo, fmt(ctxTok)), nivel: 'info' as const }))
     return
   }
 
   const resposta = await $.ui
-    .ask(`Parece uma tarefa simples (${av.motivo}). Responder esta mensagem com o Sonnet? Gasta bem menos cota que o ${modelo}.`, {
-      header: 'Modelo',
-      options: ['Usar Sonnet nesta', `Manter ${modelo}`, 'Não perguntar hoje'],
+    .ask(t.pergunta(av.motivo, modelo), {
+      header: t.cabecalhoPergunta,
+      options: [t.opSonnet, t.opManter(modelo), t.opNaoPerguntar],
     })
     .catch(() => '')
-  if (resposta.startsWith('Usar Sonnet')) {
+  if (resposta === t.opSonnet) {
     est.trocaPendente = true
-    await update($, dicaA, () => ({
-      texto: 'Esta resposta vem do Sonnet. Para trocar de vez: /model sonnet.',
-      nivel: 'info' as const,
-    }))
-  } else if (resposta.startsWith('Não perguntar')) {
+    await update($, dicaA, () => ({ texto: t.vemDoSonnet, nivel: 'info' as const }))
+  } else if (resposta === t.opNaoPerguntar) {
     diario.avisos = [...diario.avisos, `naoperguntar:${diario.dia}`].slice(-60)
     await $.store.set('diario', diario)
   }
@@ -438,18 +456,26 @@ function corDoSegmento(s: Segmento, cor: string): { color?: string; dimColor?: b
 
 /** Situação da semana numa frase curta, para o painel. */
 function fraseSemana(l: Leitura): { texto: string; cor: string } {
-  if (l.semanaPct === null) return { texto: 'Aguardando a primeira resposta da API.', cor: 'subtle' }
+  const t = T()
+  if (l.semanaPct === null) return { texto: t.aguardando, cor: 'subtle' }
   const usado = l.hojeInicioPct === null ? null : Math.max(0, l.semanaPct - l.hojeInicioPct)
-  if (l.acabaEm !== null) {
-    return {
-      texto: `Nesse ritmo a cota acaba ${diaDaSemana(l.acabaEm, true)}, antes de voltar.`,
-      cor: 'error',
-    }
+  if (l.acabaEm !== null) return { texto: t.acabaAntes(diaDaSemana(l.acabaEm, true)), cor: 'error' }
+  if (l.orcamentoHoje === null) return { texto: t.naoUtil, cor: 'subtle' }
+  if (usado !== null && usado >= l.orcamentoHoje) return { texto: t.esgotado, cor: 'error' }
+  if (usado !== null && usado >= l.orcamentoHoje * 0.75) return { texto: t.perto, cor: 'warning' }
+  return { texto: t.noRitmo, cor: 'success' }
+}
+
+/** O idioma do sistema, pelo Intl ou pelas variáveis de ambiente. */
+async function detectarIdioma($: EngineInterface): Promise<Idioma> {
+  let local: string | undefined
+  try {
+    local = Intl.DateTimeFormat().resolvedOptions().locale
+  } catch {
+    local = undefined
   }
-  if (l.orcamentoHoje === null) return { texto: 'Hoje não é dia útil: o orçamento vale para os dias de trabalho.', cor: 'subtle' }
-  if (usado !== null && usado >= l.orcamentoHoje) return { texto: 'Orçamento de hoje esgotado: agora gasta a cota dos próximos dias.', cor: 'error' }
-  if (usado !== null && usado >= l.orcamentoHoje * 0.75) return { texto: 'Perto do orçamento de hoje: prefira sonnet/haiku e sessões curtas.', cor: 'warning' }
-  return { texto: 'No ritmo: dá para chegar até o reset.', cor: 'success' }
+  if (!local) local = (await $.env.get('LC_ALL')) ?? (await $.env.get('LANG'))
+  return idiomaDoLocal(local)
 }
 
 export const register: Register = (on, options) => {
@@ -458,18 +484,15 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    await $.ui.close({ id: 'mapa-sessao' }).catch(() => undefined)
-    await $.command.register({
-      name: 'uso',
-      description: 'Painel de uso da cota; também liga, desliga ou deixa só as dicas',
-      argumentHint: '[completo | dicas | desligado | fixar]',
-    })
+    cfg.idiomaSistema = await detectarIdioma($)
     const prefs = await lerPrefs($)
     await update($, prefsA, () => prefs)
+    aplicarIdioma(prefs)
+    await $.command.register({ name: 'uso', description: T().descricaoComando, argumentHint: T().dicaArgumentos })
     if (prefs.painelFixo) void abrirPainel($).catch(() => undefined)
     if ((await $.store.get('boasVindas')) !== true) {
       await $.store.set('boasVindas', true)
-      $.ui.toast('uso-tokens ligado. /uso abre o painel · /uso dicas deixa só as dicas · /uso desligado desliga.', { timeoutMs: 10000 })
+      $.ui.toast(T().boasVindas, { timeoutMs: 10000 })
     }
     const indice = await lerIndice($)
     await publicarSemana($, indice, await $.clock.now())
@@ -481,29 +504,33 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'uso' }, async ($, e) => {
-    const arg = e.args.trim().toLowerCase()
-    const modo = MODOS[arg]
+    await usarIdioma($)
+    const [primeira = '', ...resto] = e.args.trim().toLowerCase().split(/\s+/)
+    const modo = MODOS[primeira]
     if (modo) {
       await mudarPrefs($, p => ({ ...p, modo }))
-      return { text: TEXTO_MODO[modo] }
+      const t = T()
+      return { text: modo === 'completo' ? t.modoCompleto : modo === 'dicas' ? t.modoDicas : t.modoDesligado }
     }
-    if (arg === 'fixar' || arg === 'fixo' || arg === 'soltar') {
-      const p = await mudarPrefs($, atual => ({ ...atual, painelFixo: arg === 'soltar' ? false : !atual.painelFixo }))
+    if (PALAVRA_IDIOMA.includes(primeira) || idiomaDoArgumento(primeira) !== null) {
+      const escolhido = idiomaDoArgumento(PALAVRA_IDIOMA.includes(primeira) ? resto.join(' ') : primeira)
+      if (escolhido === null) return { text: T().ajuda }
+      await mudarPrefs($, p => ({ ...p, idioma: escolhido }))
+      return { text: escolhido === 'auto' ? T().idiomaAuto : T().idiomaDefinido }
+    }
+    if (FIXAR.includes(primeira) || SOLTAR.includes(primeira)) {
+      const p = await mudarPrefs($, atual => ({ ...atual, painelFixo: SOLTAR.includes(primeira) ? false : !atual.painelFixo }))
       if (p.painelFixo) await abrirPainel($)
-      return {
-        text: p.painelFixo
-          ? 'Painel fixo: abre sozinho em toda sessão. Para soltar: /uso fixar de novo.'
-          : 'Painel solto: só abre com /uso.',
-      }
+      return { text: p.painelFixo ? T().fixo : T().solto }
     }
-    if (arg !== '') return { text: ['ajuda', 'help', '?'].includes(arg) ? AJUDA : `Não conheço "${arg}". ${AJUDA}` }
+    if (primeira !== '') return { text: AJUDA.includes(primeira) ? T().ajuda : T().desconhecido(primeira, T().ajuda) }
     const aberto = (await $.ui.panes()).some(p => p.id === PAINEL)
     if (aberto) {
       await $.ui.close({ id: PAINEL })
-      return { text: 'Painel fechado. /uso abre de novo.' }
+      return { text: T().fechado }
     }
     await abrirPainel($)
-    return { text: `Painel aberto. ${AJUDA}` }
+    return { text: T().aberto(T().ajuda) }
   })
 
   // A dica do turno anterior sai quando a pessoa manda a próxima mensagem;
@@ -550,7 +577,7 @@ export const register: Register = (on, options) => {
     est.nEtapa += 1
     const etapa: Etapa = {
       n: est.nEtapa,
-      hora: horaSP(agora),
+      hora: horaLocal(agora),
       modelo: nomeModelo(u.model),
       entrada: u.input_tokens + u.cache_creation_input_tokens,
       cacheLido: u.cache_read_input_tokens,
@@ -580,17 +607,22 @@ export const register: Register = (on, options) => {
   // ---------- A barra acima do prompt ----------
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const prefs = await read($, prefsA)
+    const prefs = await usarIdioma($)
+    const t = T()
     const l = await read($, leituraA)
     if (e.props.hasSurvey || l === null || prefs.modo === 'desligado') return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const dica = await read($, dicaA)
     if (prefs.modo === 'dicas') {
       if (dica === null) return next(e)
-      return <Text color={dica.nivel === 'alerta' ? 'warning' : 'suggestion'}>dica · {dica.texto}</Text>
+      return (
+        <Text color={dica.nivel === 'alerta' ? 'warning' : 'suggestion'}>
+          {t.dica} · {dica.texto}
+        </Text>
+      )
     }
     const etapas = await read($, etapasA)
-    const tokSessao = etapas.reduce((n, t) => n + t.entrada + t.saida, 0)
+    const tokSessao = etapas.reduce((n, x) => n + x.entrada + x.saida, 0)
     const usadoHoje = l.semanaPct !== null && l.hojeInicioPct !== null ? Math.max(0, l.semanaPct - l.hojeInicioPct) : null
     const corS = corSemana(l.semanaPct, l.acabaEm, usadoHoje, l.orcamentoHoje)
     const marca = l.hojeInicioPct !== null && l.orcamentoHoje !== null ? l.hojeInicioPct + l.orcamentoHoje : null
@@ -600,16 +632,13 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row">
           {l.semanaPct !== null && (
             <Box flexDirection="row">
-              <Text dimColor>semana </Text>
+              <Text dimColor>{t.semana} </Text>
               {segmentosBarra(l.semanaPct, marca, 12).map(s => (
                 <Text {...corDoSegmento(s, corS)}>{s.t}</Text>
               ))}
               <Text color={corS}> {fmtPct(l.semanaPct)}</Text>
               {usadoHoje !== null && l.orcamentoHoje !== null && (
-                <Text color={corS}>
-                  {' '}
-                  · hoje {fmtPct(usadoHoje)} de {fmtPct(l.orcamentoHoje)}
-                </Text>
+                <Text color={corS}> · {t.hojeDe(fmtPct(usadoHoje), fmtPct(l.orcamentoHoje))}</Text>
               )}
               <Text dimColor> │ </Text>
             </Box>
@@ -621,20 +650,22 @@ export const register: Register = (on, options) => {
               <Text dimColor> │ </Text>
             </Box>
           )}
-          <Text dimColor>contexto </Text>
+          <Text dimColor>{t.contexto} </Text>
           <Text color={corContexto(l.ctxPct)}>{l.ctxPct === null ? '—' : `${l.ctxPct}%`}</Text>
           {l.modelo !== null && (
             <Box flexDirection="row">
-              <Text dimColor> │ modelo </Text>
+              <Text dimColor> │ {t.modelo} </Text>
               <Text color={corModelo(l.modelo)}>{l.modelo}</Text>
             </Box>
           )}
-          <Text dimColor> │ sessão </Text>
+          <Text dimColor> │ {t.sessao} </Text>
           <Text>{fmt(tokSessao)} tok</Text>
           <Text dimColor> │ /uso</Text>
         </Box>
         {dica !== null && (
-          <Text color={dica.nivel === 'alerta' ? 'warning' : 'suggestion'}>dica · {dica.texto}</Text>
+          <Text color={dica.nivel === 'alerta' ? 'warning' : 'suggestion'}>
+            {t.dica} · {dica.texto}
+          </Text>
         )}
       </Box>
     )
@@ -644,7 +675,8 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PAINEL }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
-    const prefs = await read($, prefsA)
+    const prefs = await usarIdioma($)
+    const t = T()
     const l = await read($, leituraA)
     const ctx = await read($, contextoA)
     const etapas = await read($, etapasA)
@@ -694,20 +726,27 @@ export const register: Register = (on, options) => {
     const usadoHoje = l && l.semanaPct !== null && l.hojeInicioPct !== null ? Math.max(0, l.semanaPct - l.hojeInicioPct) : null
     const corS = l ? corSemana(l.semanaPct, l.acabaEm, usadoHoje, l.orcamentoHoje) : 'subtle'
     const marca = l && l.hojeInicioPct !== null && l.orcamentoHoje !== null ? l.hojeInicioPct + l.orcamentoHoje : null
-    const frase = l ? fraseSemana(l) : { texto: 'Aguardando a primeira resposta da API.', cor: 'subtle' }
+    const frase = l ? fraseSemana(l) : { texto: t.aguardando, cor: 'subtle' }
     const reset = l?.semanaReset ? Date.parse(l.semanaReset) : null
     const folgado = R >= 24
     const semanaLinhas: RenderChildren[] = []
     if (l?.semanaPct == null) {
-      semanaLinhas.push(<Text dimColor>{cortar('Sem dados de cota ainda: aparecem depois da primeira resposta.', dentro)}</Text>)
+      semanaLinhas.push(<Text dimColor>{cortar(t.semDadosCota, dentro)}</Text>)
     } else {
-      semanaLinhas.push(linha('semana', barraEl(l.semanaPct, corS, marca), fmtPct(l.semanaPct), corS))
+      semanaLinhas.push(
+        linha(
+          t.semana,
+          barraEl(l.semanaPct, corS, marca),
+          marca === null ? fmtPct(l.semanaPct) : `${fmtPct(l.semanaPct)} · ${t.metaHoje(fmtPct(Math.min(100, marca)))}`,
+          corS,
+        ),
+      )
       if (l.orcamentoHoje !== null && usadoHoje !== null) {
         semanaLinhas.push(
           linha(
-            'hoje',
+            t.hoje,
             barraEl(Math.min(100, (usadoHoje / Math.max(0.1, l.orcamentoHoje)) * 100), corS),
-            `${fmtPct(usadoHoje)} de ${fmtPct(l.orcamentoHoje)}`,
+            `${fmtPct(usadoHoje)} ${t.de} ${fmtPct(l.orcamentoHoje)}`,
             corS,
           ),
         )
@@ -715,9 +754,9 @@ export const register: Register = (on, options) => {
       if (l.cincoHorasPct !== null) {
         semanaLinhas.push(
           linha(
-            'janela de 5h',
+            t.janela5h,
             barraEl(l.cincoHorasPct, corJanela(l.cincoHorasPct)),
-            `${fmtPct(l.cincoHorasPct)}${l.cincoHorasReset ? ` · libera ${horaSP(Date.parse(l.cincoHorasReset))}` : ''}`,
+            `${fmtPct(l.cincoHorasPct)}${l.cincoHorasReset ? ` · ${t.libera(horaLocal(Date.parse(l.cincoHorasReset)))}` : ''}`,
             corJanela(l.cincoHorasPct),
           ),
         )
@@ -726,19 +765,14 @@ export const register: Register = (on, options) => {
       semanaLinhas.push(<Text color={frase.cor}>{cortar(frase.texto, dentro)}</Text>)
       semanaLinhas.push(
         <Text dimColor>
-          {cortar(
-            `${reset !== null ? `Volta ${quando(reset)}` : ''}${
-              l.diasUteis !== null ? ` · ${l.diasUteis} dia${l.diasUteis === 1 ? '' : 's'} de trabalho até lá` : ''
-            }`,
-            dentro,
-          )}
+          {cortar(`${reset !== null ? t.volta(quando(reset)) : ''}${l.diasUteis !== null ? t.diasTrabalho(l.diasUteis) : ''}`, dentro)}
         </Text>,
       )
       if (folgado && marca !== null) {
-        semanaLinhas.push(<Text dimColor>{cortar(`┃ na barra = até onde a semana pode ir hoje (${fmtPct(Math.min(100, marca))})`, dentro)}</Text>)
+        semanaLinhas.push(<Text dimColor>{cortar(t.legendaMarca(fmtPct(Math.min(100, marca))), dentro)}</Text>)
       }
     }
-    const cardSemana = card('SUA COTA DA SEMANA', corS, semanaLinhas)
+    const cardSemana = card(t.tituloCota, corS, semanaLinhas)
     const altSemana = MOLDURA + semanaLinhas.length
 
     // --- Contexto: o gráfico encolhe antes de sumir ---
@@ -747,9 +781,9 @@ export const register: Register = (on, options) => {
       const janela = ctx?.janela ?? l?.ctxJanela ?? 1
       const itens: RenderChildren[] = [
         linha(
-          'ocupado',
+          t.ocupado,
           barraEl(l?.ctxPct ?? 0, corC),
-          l?.ctxTokens == null ? '—' : `${l.ctxPct ?? 0}% · ${fmt(l.ctxTokens)} de ${fmt(l.ctxJanela)}`,
+          l?.ctxTokens == null ? '—' : `${l.ctxPct ?? 0}% · ${fmt(l.ctxTokens)} ${t.de} ${fmt(l.ctxJanela)}`,
           corC,
         ),
       ]
@@ -759,7 +793,7 @@ export const register: Register = (on, options) => {
         const pontos = historico.slice(-Math.max(8, dentro - 5)).map(p => p.pct)
         itens.push(vazio('c-vazio1'))
         if (pontos.length === 0) {
-          itens.push(<Text dimColor>{cortar('O gráfico turno a turno aparece a partir da próxima resposta.', dentro)}</Text>)
+          itens.push(<Text dimColor>{cortar(t.graficoEmBreve, dentro)}</Text>)
           resta -= 2
         } else {
           const grafico = graficoContexto(pontos, ALT)
@@ -777,7 +811,7 @@ export const register: Register = (on, options) => {
               </Box>,
             ),
           )
-          itens.push(<Text dimColor>{cortar('     cada coluna é um turno · passou dos 70%: /compact ou sessão nova', dentro)}</Text>)
+          itens.push(<Text dimColor>{cortar(t.legendaGrafico, dentro)}</Text>)
           resta -= ALT + 2
         }
       }
@@ -787,26 +821,32 @@ export const register: Register = (on, options) => {
         const n = Math.min(5, cats.length, resta - 1)
         itens.push(vazio('c-vazio2'))
         cats.slice(0, n).forEach(c =>
-          itens.push(linha(c.nome, barraEl((c.tokens / maxCat) * 100, c.cor), `${fmt(c.tokens)} · ${Math.round((c.tokens / janela) * 100)}%`)),
+          itens.push(
+            linha(
+              nomeCategoria(c.nome),
+              barraEl((c.tokens / maxCat) * 100, c.cor),
+              `${fmt(c.tokens)} · ${Math.round((c.tokens / janela) * 100)}%`,
+            ),
+          ),
         )
         resta -= n + 1
       }
       const mcp = ctx?.mcp ?? []
       if (mcp.length > 0 && resta >= 3) {
         const n = Math.min(4, mcp.length, resta - 1)
-        itens.push(<Text dimColor>MCP carregado (pesa em toda mensagem):</Text>)
+        itens.push(<Text dimColor>{t.mcpCarregado}</Text>)
         mcp.slice(0, n).forEach(m =>
           itens.push(
             <Box key={`mcp-${m.servidor}`} flexDirection="row">
               <Box width={ROT} flexShrink={0}>
-                <Text color={m.usado ? 'success' : 'warning'}>{m.usado ? '  ✓ usado' : '  ○ sem uso'}</Text>
+                <Text color={m.usado ? 'success' : 'warning'}>{m.usado ? t.usado : t.semUso}</Text>
               </Box>
               <Text>{cortar(`${m.servidor} · ${fmt(m.tokens)}`, dentro - ROT)}</Text>
             </Box>,
           ),
         )
       }
-      return { el: card('CONTEXTO · o que cada mensagem relê', corC, itens), alt: MOLDURA + itens.length }
+      return { el: card(t.tituloContexto, corC, itens), alt: MOLDURA + itens.length }
     }
 
     // --- Esta sessão: as etapas mais recentes que couberem ---
@@ -816,22 +856,22 @@ export const register: Register = (on, options) => {
       const comSubs = subs.length > 0 && max >= 12
       const nSubs = comSubs ? Math.min(3, subs.length) : 0
       const k = Math.max(1, max - (guia ? 4 : 0) - (comSubs ? nSubs + 1 : 0))
-      const maxEtapa = Math.max(1, ...etapas.map(t => t.entrada + t.saida))
-      if (etapas.length === 0) itens.push(<Text dimColor>Nenhum turno ainda.</Text>)
-      etapas.slice(-k).forEach(t =>
+      const maxEtapa = Math.max(1, ...etapas.map(x => x.entrada + x.saida))
+      if (etapas.length === 0) itens.push(<Text dimColor>{t.nenhumTurno}</Text>)
+      etapas.slice(-k).forEach(x =>
         itens.push(
           linha(
-            `#${t.n} ${t.hora} ${t.modelo}`,
-            segmentosBarra(((t.entrada + t.saida) / maxEtapa) * 100, null, W).map(s => (
-              <Text {...corDoSegmento(s, corModelo(t.modelo))}>{s.t}</Text>
+            `#${x.n} ${x.hora} ${x.modelo}`,
+            segmentosBarra(((x.entrada + x.saida) / maxEtapa) * 100, null, W).map(s => (
+              <Text {...corDoSegmento(s, corModelo(x.modelo))}>{s.t}</Text>
             )),
-            `${fmt(t.entrada + t.saida)}${t.agente ? ' (sub)' : t.ferramentas ? ` · ${t.ferramentas} ferr.` : ''}`,
+            `${fmt(x.entrada + x.saida)}${x.agente ? t.sub : x.ferramentas ? t.ferr(x.ferramentas) : ''}`,
           ),
         ),
       )
       if (comSubs) {
         const maxSub = Math.max(1, ...subs.map(s => s.tokens))
-        itens.push(<Text dimColor>Subagentes:</Text>)
+        itens.push(<Text dimColor>{t.subagentes}</Text>)
         subs.slice(-nSubs).forEach(s =>
           itens.push(
             linha(
@@ -845,12 +885,12 @@ export const register: Register = (on, options) => {
         )
       }
       if (guia) {
-        itens.push(<Text dimColor>Qual modelo usar:</Text>)
+        itens.push(<Text dimColor>{t.qualModelo}</Text>)
         ;(
           [
-            ['opus', 'tarefa difícil, código grande, decisão'],
-            ['sonnet', 'o dia a dia'],
-            ['haiku', 'texto curto, tradução, formatação'],
+            ['opus', t.usoOpus],
+            ['sonnet', t.usoSonnet],
+            ['haiku', t.usoHaiku],
           ] as const
         ).forEach(([m, uso]) =>
           itens.push(
@@ -863,7 +903,7 @@ export const register: Register = (on, options) => {
           ),
         )
       }
-      return { el: card('ESTA SESSÃO · tokens por etapa', 'claude', itens), alt: MOLDURA + itens.length }
+      return { el: card(t.tituloSessao, 'claude', itens), alt: MOLDURA + itens.length }
     }
 
     // --- Últimos 7 dias (só entra inteiro) ---
@@ -878,11 +918,10 @@ export const register: Register = (on, options) => {
         const partes = Object.entries(d.porModelo)
           .filter(([, v]) => v > 0)
           .sort((a, b) => b[1] - a[1])
-        const ms = Date.parse(`${d.dia}T15:00:00Z`)
         return (
           <Box key={d.dia} flexDirection="row">
             <Box width={ROT} flexShrink={0}>
-              <Text dimColor>{`${diaDaSemana(ms)} ${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}`}</Text>
+              <Text dimColor>{`${diaDaSemana(meioDia(d.dia))} ${idioma() === 'en' ? `${d.dia.slice(5, 7)}/${d.dia.slice(8, 10)}` : `${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}`}`}</Text>
             </Box>
             <Box width={W} flexShrink={0} flexDirection="row">
               {partes.map(([m, v]) => (
@@ -897,17 +936,17 @@ export const register: Register = (on, options) => {
         modelos.length > 0 ? (
           <Box key="legenda" flexDirection="row">
             <Box width={ROT} flexShrink={0}>
-              <Text dimColor>tokens*</Text>
+              <Text dimColor>{t.legendaDias}</Text>
             </Box>
             {modelos.map(m => (
               <Text color={corModelo(m)}>■ {m}  </Text>
             ))}
           </Box>
         ) : (
-          <Text dimColor>Lendo o histórico em segundo plano…</Text>
+          <Text dimColor>{t.lendoHistorico}</Text>
         ),
       )
-      return card('ÚLTIMOS 7 DIAS · esta máquina', 'suggestion', itens)
+      return card(t.tituloDias, 'suggestion', itens)
     }
 
     const opcao = (m: Modo, rotulo: string, tecla: string) => (
@@ -920,20 +959,29 @@ export const register: Register = (on, options) => {
         onPress={() => mudarPrefs($, p => ({ ...p, modo: m }))}
       />
     )
+    const PROXIMO: Record<Idioma, Idioma> = { pt: 'en', en: 'es', es: 'pt' }
     const controles = (
       <Box key="controles" flexDirection="row" gap={2}>
-        <Text dimColor>barra:</Text>
-        {opcao('completo', 'completa', '1')}
-        {opcao('dicas', 'só dicas', '2')}
-        {opcao('desligado', 'desligada', '3')}
+        <Text dimColor>{t.barra}</Text>
+        {opcao('completo', t.completa, '1')}
+        {opcao('dicas', t.soDicas, '2')}
+        {opcao('desligado', t.desligada, '3')}
         <Text dimColor>│</Text>
         <Button
           key="fixar"
           plain
           hotkey="f"
           dimColor={!prefs.painelFixo}
-          label={`${prefs.painelFixo ? '■' : '□'} painel fixo`}
+          label={`${prefs.painelFixo ? '■' : '□'} ${t.painelFixo}`}
           onPress={() => mudarPrefs($, p => ({ ...p, painelFixo: !p.painelFixo }))}
+        />
+        <Text dimColor>│</Text>
+        <Button
+          key="idioma"
+          plain
+          hotkey="l"
+          label={`${t.idiomaBotao}: ${idioma().toUpperCase()}${prefs.idioma === 'auto' ? ' (auto)' : ''}`}
+          onPress={() => mudarPrefs($, p => ({ ...p, idioma: PROXIMO[idioma()] }))}
         />
       </Box>
     )

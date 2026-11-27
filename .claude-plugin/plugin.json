@@ -1,7 +1,7 @@
 {
   "name": "uso-tokens",
-  "version": "0.4.0",
-  "description": "Mostra quanto da cota semanal cabe hoje, o que ocupa o contexto e dá dicas na hora certa para a cota não acabar antes do reset",
+  "version": "0.5.0",
+  "description": "Cota semanal, orçamento do dia e dicas na hora certa para o Claude Code · Weekly quota pace and timely tips (pt / en / es)",
   "author": {
     "name": "José Torquato"
   },

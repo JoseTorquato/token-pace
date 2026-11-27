@@ -1,4 +1,7 @@
-// Funções puras: leitura dos JSONL, ritmo da cota, escolha da dica e formatação pt-BR.
+// Funções puras: leitura dos JSONL, ritmo da cota, escolha da dica e formatação.
+
+import { TEXTOS } from './i18n'
+import type { Idioma, Motivo } from './i18n'
 
 /** [entrada, saída, cache escrito, cache lido] */
 export type Quatro = [number, number, number, number]
@@ -11,29 +14,59 @@ export type Registro = {
   t: Quatro
 }
 
-const FUSO_MS = -3 * 3600 * 1000 // America/Sao_Paulo, sem horário de verão desde 2019
 const DIA_MS = 24 * 3600 * 1000
 
-/** Data local de São Paulo (AAAA-MM-DD) de um instante. */
-export function diaSP(ms: number): string {
-  return new Date(ms + FUSO_MS).toISOString().slice(0, 10)
+// ---------- Idioma e fuso ----------
+
+let idiomaAtual: Idioma = 'pt'
+/** Fuso fixo em minutos (testes); null = o do computador. */
+let fusoFixo: number | null = null
+
+export function definirIdioma(i: Idioma): void {
+  idiomaAtual = i
 }
 
-export function horaSP(ms: number): string {
-  return new Date(ms + FUSO_MS).toISOString().slice(11, 16)
+export function idioma(): Idioma {
+  return idiomaAtual
 }
 
-const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
-const SEMANA_LONGA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
+/** Os textos do idioma atual. */
+export function T() {
+  return TEXTOS[idiomaAtual]
+}
+
+export function definirFuso(minutos: number | null): void {
+  fusoFixo = minutos
+}
+
+/** Diferença do fuso local para UTC, em ms, naquele instante (horário de verão incluído). */
+function fuso(ms: number): number {
+  return (fusoFixo ?? -new Date(ms).getTimezoneOffset()) * 60 * 1000
+}
+
+/** Data local (AAAA-MM-DD) de um instante. */
+export function diaLocal(ms: number): string {
+  return new Date(ms + fuso(ms)).toISOString().slice(0, 10)
+}
+
+export function horaLocal(ms: number): string {
+  return new Date(ms + fuso(ms)).toISOString().slice(11, 16)
+}
+
+/** Meio-dia local de um dia AAAA-MM-DD, em ms. */
+export function meioDia(dia: string): number {
+  const utc = Date.parse(`${dia}T12:00:00Z`)
+  return utc - fuso(utc)
+}
 
 export function diaDaSemana(ms: number, longo = false): string {
-  const d = new Date(ms + FUSO_MS).getUTCDay()
-  return (longo ? SEMANA_LONGA : SEMANA)[d] ?? ''
+  const d = new Date(ms + fuso(ms)).getUTCDay()
+  return (longo ? T().semanaLonga : T().semanaCurta)[d] ?? ''
 }
 
 /** "sáb 09:00" */
 export function quando(ms: number): string {
-  return `${diaDaSemana(ms)} ${horaSP(ms)}`
+  return `${diaDaSemana(ms)} ${horaLocal(ms)}`
 }
 
 /** Tamanho em bytes UTF-8 de um texto, sem TextEncoder. */
@@ -84,7 +117,7 @@ export function lerPedaco(
     if (!Number.isFinite(ms) || ms < desdeMs) continue
     registros.push({
       id: m.id,
-      dia: diaSP(ms),
+      dia: diaLocal(ms),
       sessao: String(d.sessionId ?? ''),
       modelo: nomeModelo(String(m.model ?? '?')),
       t: [
@@ -133,28 +166,28 @@ export function preverFim(pct: number, resetIso: string | null, agora: number, f
   if (pct >= 100) return agora
   const inicio = reset - 7 * DIA_MS
   if (agora - inicio < DIA_MS) return null
-  const hoje = diaSP(agora)
+  const hoje = diaLocal(agora)
   let corridos = 0
-  for (let t = inicio; diaSP(t) <= hoje; t += DIA_MS) if (ehDiaUtil(t, fimDeSemana)) corridos++
+  for (let t = inicio; diaLocal(t) <= hoje; t += DIA_MS) if (ehDiaUtil(t, fimDeSemana)) corridos++
   const porDia = pct / Math.max(1, corridos)
-  const diaReset = diaSP(reset)
-  const resetCedo = Number(horaSP(reset).slice(0, 2)) < 12
+  const diaReset = diaLocal(reset)
+  const resetCedo = Number(horaLocal(reset).slice(0, 2)) < 12
   const futuros: number[] = []
   for (let i = 1; i <= 8; i++) {
     const t = agora + i * DIA_MS
-    const d = diaSP(t)
+    const d = diaLocal(t)
     if (d > diaReset || (d === diaReset && resetCedo)) break
     if (ehDiaUtil(t, fimDeSemana)) futuros.push(t)
   }
   const precisa = (100 - pct) / porDia
   if (precisa >= futuros.length) return null
   const dia = futuros[Math.max(0, Math.ceil(precisa) - 1)] ?? agora
-  return Date.parse(`${diaSP(dia)}T18:00:00Z`) // 15h em São Paulo
+  return meioDia(diaLocal(dia)) + 3 * 3600 * 1000 // ~15h local
 }
 
 export function ehDiaUtil(ms: number, fimDeSemana: boolean): boolean {
   if (fimDeSemana) return true
-  const d = new Date(ms + FUSO_MS).getUTCDay()
+  const d = new Date(ms + fuso(ms)).getUTCDay()
   return d !== 0 && d !== 6
 }
 
@@ -163,12 +196,12 @@ export function ehDiaUtil(ms: number, fimDeSemana: boolean): boolean {
  * quando é hoje ou quando o reset cai à tarde (antes disso não dá pra usar).
  */
 export function diasUteisRestantes(agora: number, reset: number, fimDeSemana: boolean): number {
-  const diaReset = diaSP(reset)
-  const resetCedo = Number(horaSP(reset).slice(0, 2)) < 12
+  const diaReset = diaLocal(reset)
+  const resetCedo = Number(horaLocal(reset).slice(0, 2)) < 12
   let n = 0
   for (let i = 0; i <= 8; i++) {
     const t = agora + i * DIA_MS
-    const d = diaSP(t)
+    const d = diaLocal(t)
     if (d > diaReset) break
     if (d === diaReset && i > 0 && resetCedo) break
     if (ehDiaUtil(t, fimDeSemana)) n++
@@ -217,75 +250,42 @@ export type DicaEscolhida = { chave: string; texto: string; nivel: 'info' | 'ale
  * Chaves com ":" valem por dia ou por janela; as outras, pela sessão.
  */
 export function escolherDica(s: Situacao, dadas: ReadonlySet<string>): DicaEscolhida | null {
-  const hoje = diaSP(s.agora)
+  const t = T()
+  const hoje = diaLocal(s.agora)
   const reset = s.semanaReset ? Date.parse(s.semanaReset) : null
+  const cabe = s.orcamentoHoje !== null ? fmtPct(s.orcamentoHoje) : null
   const opcoes: (DicaEscolhida | null)[] = [
     s.semanaPct !== null && s.semanaPct >= 90 && reset !== null
-      ? {
-          chave: `semana90:${s.semanaReset}`,
-          nivel: 'alerta',
-          texto: `Cota semanal em ${s.semanaPct}%, volta ${quando(reset)}. Guarde para o essencial: sonnet ou haiku, sessões curtas, /clear entre assuntos.`,
-        }
+      ? { chave: `semana90:${s.semanaReset}`, nivel: 'alerta', texto: t.dSemana90(s.semanaPct, quando(reset)) }
       : null,
     s.cincoPct !== null && s.cincoPct >= 80 && s.cincoReset
-      ? {
-          chave: `5h:${s.cincoReset}`,
-          nivel: 'alerta',
-          texto: `Janela de 5h em ${s.cincoPct}%, libera às ${horaSP(Date.parse(s.cincoReset))}. Bom momento para uma pausa ou para um modelo mais leve.`,
-        }
+      ? { chave: `5h:${s.cincoReset}`, nivel: 'alerta', texto: t.d5h(s.cincoPct, horaLocal(Date.parse(s.cincoReset))) }
       : null,
     s.acabaEm !== null && reset !== null
       ? {
           chave: `fim:${hoje}`,
           nivel: 'alerta',
-          texto: `Nesse passo a cota semanal acaba ${diaDaSemana(s.acabaEm, true)}, antes de voltar (${quando(reset)}).${
-            s.orcamentoHoje !== null ? ` Para chegar lá, hoje cabem ~${fmtPct(s.orcamentoHoje)}.` : ''
-          }`,
+          texto: t.dFim(diaDaSemana(s.acabaEm, true), quando(reset)) + (cabe ? t.dFimCabe(cabe) : ''),
         }
       : null,
     s.hojeUsado !== null && s.orcamentoHoje !== null && s.orcamentoHoje > 0 && s.hojeUsado >= s.orcamentoHoje
-      ? {
-          chave: `orc:${hoje}`,
-          nivel: 'alerta',
-          texto: `Você já usou o orçamento de hoje (${fmtPct(s.hojeUsado)} de ${fmtPct(s.orcamentoHoje)} da semana). Daqui em diante está gastando a cota dos próximos dias.`,
-        }
+      ? { chave: `orc:${hoje}`, nivel: 'alerta', texto: t.dOrcamento(fmtPct(s.hojeUsado), fmtPct(s.orcamentoHoje)) }
       : null,
-    s.ctxPct !== null && s.ctxPct >= 85
-      ? {
-          chave: 'ctx85',
-          nivel: 'alerta',
-          texto: `Contexto em ${s.ctxPct}%: cada mensagem relê tudo isso. Rode /compact agora, ou /clear se mudou de assunto.`,
-        }
-      : null,
-    s.ctxPct !== null && s.ctxPct >= 70
-      ? {
-          chave: 'ctx70',
-          nivel: 'info',
-          texto: `Contexto em ${s.ctxPct}%: cada mensagem relê tudo e gasta mais cota. Mudou de assunto? /clear. Mesmo assunto? /compact.`,
-        }
-      : null,
+    s.ctxPct !== null && s.ctxPct >= 85 ? { chave: 'ctx85', nivel: 'alerta', texto: t.dCtx85(s.ctxPct) } : null,
+    s.ctxPct !== null && s.ctxPct >= 70 ? { chave: 'ctx70', nivel: 'info', texto: t.dCtx70(s.ctxPct) } : null,
     s.turnosSessao >= 5 && s.mcpOcioso.tokens >= s.ctxJanela * 0.05
       ? {
           chave: 'mcp',
           nivel: 'info',
-          texto: `Servidores MCP sem uso nesta sessão ocupam ${fmt(s.mcpOcioso.tokens)} tokens em toda mensagem (${s.mcpOcioso.nomes.slice(0, 3).join(', ')}). Desligue o que não usa em /mcp.`,
+          texto: t.dMcp(fmt(s.mcpOcioso.tokens), s.mcpOcioso.nomes.slice(0, 3).join(', ')),
         }
       : null,
-    s.caroSeguidos >= 3
-      ? {
-          chave: 'modelo',
-          nivel: 'info',
-          texto: `${s.caroSeguidos} tarefas pequenas seguidas no ${s.modelo}: /model sonnet ou haiku resolve gastando bem menos cota.`,
-        }
-      : null,
+    s.caroSeguidos >= 3 ? { chave: 'modelo', nivel: 'info', texto: t.dModelo(s.caroSeguidos, s.modelo) } : null,
     s.primeiroTurnoDoDia && s.semanaPct !== null && reset !== null
       ? {
           chave: `bomdia:${hoje}`,
           nivel: 'info',
-          texto:
-            s.orcamentoHoje !== null
-              ? `Semana em ${s.semanaPct}%, volta ${quando(reset)}. Para chegar lá, hoje cabem ~${fmtPct(s.orcamentoHoje)}.`
-              : `Semana em ${s.semanaPct}%, volta ${quando(reset)}.`,
+          texto: t.dBomDia(s.semanaPct, quando(reset)) + (cabe ? t.dBomDiaCabe(cabe) : ''),
         }
       : null,
   ]
@@ -295,24 +295,24 @@ export function escolherDica(s: Situacao, dadas: ReadonlySet<string>): DicaEscol
 
 // ---------- Formatação ----------
 
-/** 1234 → "1,2 mil"; 3456789 → "3,5 mi". */
+/** 1234 → "1,2 mil" / "1.2k"; 3456789 → "3,5 mi" / "3.5M". */
 export function fmt(n: number): string {
-  if (n >= 1e6) return `${virgula(n / 1e6)} mi`
-  if (n >= 1e3) return `${virgula(n / 1e3)} mil`
+  if (n >= 1e6) return `${decimal(n / 1e6)}${T().mi}`
+  if (n >= 1e3) return `${decimal(n / 1e3)}${T().mil}`
   return String(Math.round(n))
 }
 
 export function fmtPct(n: number): string {
-  return `${virgula(n)}%`
+  return `${decimal(n)}%`
 }
 
-function virgula(x: number): string {
+function decimal(x: number): string {
   const s = x >= 100 ? String(Math.round(x)) : x.toFixed(1).replace(/\.0$/, '')
-  return s.replace('.', ',')
+  return s.replace('.', T().decimal)
 }
 
 export function usd(n: number): string {
-  return `US$ ${n.toFixed(2).replace('.', ',')}`
+  return T().usd(n.toFixed(2).replace('.', T().decimal))
 }
 
 export function barra(pct: number, largura: number): string {
@@ -340,18 +340,18 @@ export function segmentosBarra(pct: number, marca: number | null, largura: numbe
 }
 
 const CATEGORIAS: [RegExp, string][] = [
-  [/mcp/i, 'MCP'],
-  [/message/i, 'Conversa'],
-  [/system prompt/i, 'Prompt sistema'],
-  [/system tool|^tools?$/i, 'Ferramentas'],
-  [/memory/i, 'CLAUDE.md'],
-  [/agent/i, 'Agentes'],
-  [/skill/i, 'Skills'],
-  [/command/i, 'Comandos'],
+  [/mcp/i, 'mcp'],
+  [/message/i, 'conversa'],
+  [/system prompt/i, 'prompt'],
+  [/system tool|^tools?$/i, 'ferramentas'],
+  [/memory/i, 'memoria'],
+  [/agent/i, 'agentes'],
+  [/skill/i, 'skills'],
+  [/command/i, 'comandos'],
 ]
 
 export function nomeCategoria(nome: string): string {
-  for (const [re, pt] of CATEGORIAS) if (re.test(nome)) return pt
+  for (const [re, chave] of CATEGORIAS) if (re.test(nome)) return T().categorias[chave] ?? nome
   return nome
 }
 
@@ -384,23 +384,35 @@ export function corJanela(pct: number | null): Sinal {
   return pct < 80 ? 'warning' : 'error'
 }
 
-// ---------- Tarefa x modelo ----------
+// ---------- Tarefa x modelo (em português, inglês e espanhol) ----------
 
-const SIMPLES: [RegExp, string][] = [
-  [/tradu[zçc]/i, 'tradução'],
-  [/\bresum[oaei]|\bsumari/i, 'resumo'],
-  [/reescrev|reformul|(melhor|revis)[ae] (o |esse |este )?texto/i, 'reescrever texto'],
-  [/ortografi|gramátic|corrig[ei]r? (o )?(texto|português|erros de digitação)/i, 'revisão de texto'],
-  [/\bformat[ae]r?\b|em tabela|em markdown|em json|em csv/i, 'formatação'],
-  [/\brenome(i|ar|ia)/i, 'renomear'],
-  [/\bo que (é|e|significa)\s|\bqual (é|e|a diferença)|\bcomo (se )?(escreve|diz)\s|\bquant[oa]s\s/i, 'pergunta rápida'],
-  [/\blegendas?\b|\bhashtags?\b|\bt[íi]tulos?\b|\bslogan/i, 'texto curto'],
+const SIMPLES: [RegExp, Motivo][] = [
+  [/tradu[zçcj]|translat/i, 'traducao'],
+  [/\bresum[oaei]|\bsumari|\bsummar/i, 'resumo'],
+  [/reescrev|reescrib|reformul|rewrite|rephrase|(melhor|revis)[ae] (o |esse |este )?texto|mejora (el |este )?texto/i, 'reescrever'],
+  [/ortografi|gramátic|gramatic|grammar|spelling|proofread|corrig[ei]r? (o )?(texto|português|erros de digitação)|corrige (el |este )?texto/i, 'revisao'],
+  [/\bformat[aeo]?r?\b|em tabela|en (una )?tabla|as a table|into a table|em markdown|en markdown|in markdown|em json|en json|to json|em csv|en csv|to csv/i, 'formatacao'],
+  [/\brenome(i|ar|ia)|\brenombr|\brename\b/i, 'renomear'],
+  [
+    /\bo que (é|e|significa)\s|\bqual (é|e|a diferença)|\bcomo (se )?(escreve|diz)\s|\bquant[oa]s\s|\bqué (es|significa)\s|\bque es\s|\bcuál es|\bcuánt[oa]s\s|\bwhat (is|does|are)\s|\bhow do you (say|spell)\s|\bhow many\s/i,
+    'pergunta',
+  ],
+  [/\blegendas?\b|\bhashtags?\b|\bt[íi]tulos?\b|\bslogan|\bcaptions?\b|\btitles?\b|\bsubt[íi]tulos?\b/i, 'textoCurto'],
   [/\bcommit\b|\bgit (status|log|add|push|pull)\b/i, 'git'],
-  [/\bconvert[ae]r?\b/i, 'conversão'],
+  [/\bconvert[aeir]?r?\b|\bconviert/i, 'conversao'],
 ]
 
-const COMPLEXAS =
-  /refator|arquitet|implement|cri[ae]r? (um|uma) (app|aplicativo|mod|site|sistema|api|projeto|plugin|agente)|\bdebug|depur|investig|planej|\bmigr[ae]|otimiz|não funciona|quebrou|\bbug\b|\berros?\b|\bspec\b|especifica[çc]|integra[çc]|deploy|seguran[çc]a|teste[s]? automatizad/i
+const COMPLEXAS = new RegExp(
+  [
+    // português
+    'refator|arquitet|implement|cri[ae]r? (um|uma) (app|aplicativo|mod|site|sistema|api|projeto|plugin|agente)|\\bdebug|depur|investig|planej|\\bmigr[ae]|otimiz|não funciona|quebrou|\\bbug\\b|\\berros?\\b|\\bspec\\b|especifica[çc]|integra[çc]|deploy|seguran[çc]a|teste[s]? automatizad',
+    // inglês
+    'refactor|architect|build (an?|the) (app|site|system|api|plugin|agent)|investigat|\\bmigrat|optimi[sz]|not working|\\bbroken\\b|\\berrors?\\b|integrat|security|automated tests?',
+    // espanhol
+    'refactoriz|arquitect|implementa|crea[r]? (un|una) (app|aplicación|sitio|sistema|api|proyecto|plugin|agente)|investiga|planific|optimiz|no funciona|se rompió|\\berror(es)?\\b|integraci|seguridad|pruebas automatizadas',
+  ].join('|'),
+  'i',
+)
 
 /** Olha a mensagem e diz se é tarefa simples (cabe num modelo leve), complexa ou nenhuma das duas. */
 export function avaliarTarefa(texto: string): { tipo: 'simples' | 'complexa' | 'neutra'; motivo: string } {
@@ -408,9 +420,9 @@ export function avaliarTarefa(texto: string): { tipo: 'simples' | 'complexa' | '
   if (t.length < 15) return { tipo: 'neutra', motivo: '' }
   const c = COMPLEXAS.exec(t)
   if (c || t.includes('```') || t.length > 1500) {
-    return { tipo: 'complexa', motivo: c ? c[0].toLowerCase() : 'pedido longo' }
+    return { tipo: 'complexa', motivo: c ? c[0].toLowerCase() : T().motivos.pedidoLongo }
   }
-  if (t.length <= 400) for (const [re, m] of SIMPLES) if (re.test(t)) return { tipo: 'simples', motivo: m }
+  if (t.length <= 400) for (const [re, m] of SIMPLES) if (re.test(t)) return { tipo: 'simples', motivo: T().motivos[m] }
   return { tipo: 'neutra', motivo: '' }
 }
 

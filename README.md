@@ -1,5 +1,7 @@
 # uso-tokens
 
+🇧🇷 Português · [🇺🇸 English](README.en.md) · [🇪🇸 Español](README.es.md)
+
 Para quem usa o Claude Code no plano Pro (ou Max) e não quer ver a cota semanal acabar na quinta com o reset só no sábado.
 
 ## Instalar
@@ -29,8 +31,9 @@ No app desktop, onde o `/plugin` não roda: clique no + ao lado da caixa de mens
 | `/uso dicas` | Só a linha de dica, quando houver algo a dizer |
 | `/uso desligado` | Sem barra, sem dicas, sem perguntas. O `/uso` continua abrindo o painel |
 | `/uso fixar` | O painel abre sozinho em toda sessão (de novo, solta) |
+| `/uso idioma en` | Muda o idioma: `pt`, `en`, `es` ou `auto` (segue o do sistema, o padrão) |
 
-As mesmas opções ficam no topo do painel, como botões: teclas `1` completa, `2` só dicas, `3` desligada, `f` painel fixo. A escolha fica guardada para as próximas sessões.
+As mesmas opções ficam no topo do painel, como botões: teclas `1` completa, `2` só dicas, `3` desligada, `f` painel fixo, `l` idioma. A escolha fica guardada para as próximas sessões.
 
 ## O que aparece
 
@@ -41,7 +44,7 @@ semana ███████┃░░░░ 62% · hoje 9% de 15% │ 5h 23% │
 dica · Contexto em 72%: cada mensagem relê tudo e gasta mais cota. Mudou de assunto? /clear. ...
 ```
 
-- `┃` marca até onde a semana pode ir hoje para a cota durar até o reset.
+- `┃` é a meta de hoje: até onde a semana pode ir no fim do dia para a cota durar até o reset. No painel, o valor aparece ao lado (`10% · meta hoje ┃ 26,4%`).
 - "hoje 9% de 15%" é o orçamento do dia: o que falta da cota dividido pelos dias de trabalho até o reset.
 - As cores seguem o ritmo. Verde está no ritmo, amarelo está perto do orçamento do dia e vermelho passou dele ou a cota vai faltar.
 
@@ -77,7 +80,7 @@ A pergunta aparece no máximo uma vez a cada 15 minutos. Com a conversa já gran
 
 ## Privacidade
 
-Tudo fica na máquina e nada é enviado para lugar nenhum. Dos JSONL, o mod lê só os números de uso. O texto da mensagem que você envia é olhado por regras simples na própria máquina, só para saber se a tarefa é simples. Ele não é guardado nem mandado para nenhum modelo.
+Tudo fica na máquina e nada é enviado para lugar nenhum. Datas e horas usam o fuso do seu computador. Dos JSONL, o mod lê só os números de uso. O texto da mensagem que você envia é olhado por regras simples na própria máquina, só para saber se a tarefa é simples. Ele não é guardado nem mandado para nenhum modelo.
 
 ## Configuração
 

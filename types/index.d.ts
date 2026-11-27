@@ -41,7 +41,7 @@ export type Subagente = {
   custoUsd: number | null
 }
 
-/** Tokens de um dia (fuso de São Paulo), por modelo, lidos dos JSONL. */
+/** Tokens de um dia (fuso local), por modelo, lidos dos JSONL. */
 export type DiaUso = { dia: string; porModelo: Record<string, number> }
 
 /** O que ocupa a janela de contexto, como o /context divide. */
@@ -56,7 +56,9 @@ export type Dica = { texto: string; nivel: 'info' | 'alerta' }
 
 /** Como a pessoa quer o mod: barra completa, só a linha de dicas, ou nada. */
 export type Modo = 'completo' | 'dicas' | 'desligado'
-export type Prefs = { modo: Modo; painelFixo: boolean }
+/** 'auto' segue o idioma do sistema. */
+export type IdiomaEscolhido = 'auto' | 'pt' | 'en' | 'es'
+export type Prefs = { modo: Modo; painelFixo: boolean; idioma: IdiomaEscolhido }
 
 declare module 'claude-code' {
   interface PluginState {

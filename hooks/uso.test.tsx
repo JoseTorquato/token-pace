@@ -3,7 +3,9 @@ import { expect, test } from 'claude-code/testing'
 import {
   avaliarTarefa,
   bytesUtf8,
-  diaSP,
+  definirFuso,
+  definirIdioma,
+  diaLocal,
   diasUteisRestantes,
   escolherDica,
   fmt,
@@ -14,6 +16,10 @@ import {
   segmentosBarra,
 } from './calculo'
 import type { Situacao } from './calculo'
+
+// Os testes rodam como em São Paulo (UTC-3), em português, em qualquer máquina.
+definirFuso(-180)
+definirIdioma('pt')
 
 const linha = (id: string, ts: string, out: number) =>
   JSON.stringify({
@@ -48,7 +54,7 @@ test('prevê o fim da cota por dias de trabalho, sem alarme no primeiro dia', as
   const quinta = Date.parse('2026-11-26T13:00:00Z') // 4 dias de trabalho corridos (seg a qui)
   const iso = new Date(reset).toISOString()
   // 85% em 4 dias (~21%/dia): sexta passa de 100%.
-  expect(diaSP(preverFim(85, iso, quinta) ?? 0)).toBe('2026-11-27')
+  expect(diaLocal(preverFim(85, iso, quinta) ?? 0)).toBe('2026-11-27')
   // 60% em 4 dias (15%/dia): sexta fecha em 75%, não acaba.
   expect(preverFim(60, iso, quinta)).toBe(null)
   // Primeiro dia da janela (o caso do print: 9% onze horas depois do reset): sem previsão.
@@ -116,7 +122,7 @@ test('barra com marcador da meta do dia', async () => {
 test('formata em pt-BR e usa o fuso de São Paulo', async () => {
   expect(fmt(1234)).toBe('1,2 mil')
   expect(fmt(3456789)).toBe('3,5 mi')
-  expect(diaSP(Date.parse('2026-11-27T01:30:00Z'))).toBe('2026-11-26')
+  expect(diaLocal(Date.parse('2026-11-27T01:30:00Z'))).toBe('2026-11-26')
 })
 
 const LEITURA = {
@@ -272,7 +278,7 @@ test('terminal largo: o painel vem em duas colunas, sem erro', async ($, on) => 
 const comModo = (on: any, modo: string) =>
   on('state.get', (_: unknown, e: any, next: any) =>
     e.key === 'prefs'
-      ? { value: { value: { shape: 'prefs-1', value: { modo, painelFixo: false } }, version: 1 } }
+      ? { value: { value: { shape: 'prefs-2', value: { modo, painelFixo: false, idioma: 'pt' } }, version: 1 } }
       : e.key === 'leitura'
         ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
         : e.key === 'dica'
@@ -316,6 +322,62 @@ test('o painel tem os controles e um toque troca o modo', async ($, on) => {
   await ui.press({ key: 'modo-dicas' })
   expect((await ui.find({ type: 'Button', key: 'modo-dicas' }))?.props.label).toBe('● só dicas')
   // A escolha fica guardada para as próximas sessões.
-  expect(gravado).toEqual({ modo: 'dicas', painelFixo: false })
+  expect(gravado).toEqual({ modo: 'dicas', painelFixo: false, idioma: 'auto' })
+  await ui.unmount()
+})
+
+test('inglês e espanhol: números, dicas e tarefas', async () => {
+  definirIdioma('en')
+  expect(fmt(1234)).toBe('1.2k')
+  expect(fmt(3456789)).toBe('3.5M')
+  const en = escolherDica({ ...base, primeiroTurnoDoDia: true }, new Set())
+  expect(en?.texto).toBe("Week at 40%, resets Sat 09:00. To make it, today's budget is ~30%.")
+  expect(avaliarTarefa('translate this paragraph into Spanish please').motivo).toBe('translation')
+  expect(avaliarTarefa('refactor the render engine to use queues').tipo).toBe('complexa')
+
+  definirIdioma('es')
+  expect(fmt(1234)).toBe('1,2 mil')
+  const es = escolherDica({ ...base, ctxPct: 88 }, new Set())
+  expect(es?.texto).toContain('Contexto al 88%')
+  expect(avaliarTarefa('traduce este párrafo al inglés por favor').motivo).toBe('traducción')
+  expect(avaliarTarefa('¿qué es un webhook en n8n?').tipo).toBe('simples')
+  definirIdioma('pt')
+})
+
+test('a barra e o painel em inglês', async ($, on) => {
+  on('state.get', (_: unknown, e: any, next: any) =>
+    e.key === 'prefs'
+      ? { value: { value: { shape: 'prefs-2', value: { modo: 'completo', painelFixo: false, idioma: 'en' } }, version: 1 } }
+      : e.key === 'leitura'
+        ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
+        : next(e),
+  )
+  const banda = await $.ui.mount(BANDA)
+  expect((await banda.find({ type: 'Text', text: /today 8% of 30%/ }))?.text).toContain('today 8% of 30%')
+  await banda.unmount()
+  const painel = await $.ui.mount({
+    plugin: 'uso-tokens',
+    component: 'Pane',
+    requestId: 'mapa-uso',
+    surface: 'terminal',
+    props: { title: 'uso-tokens', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+  } as any)
+  for (const t of ['YOUR WEEKLY QUOTA', 'CONTEXT', 'THIS SESSION', 'LAST 7 DAYS', "today's cap"]) {
+    expect((await painel.find({ type: 'Text', text: new RegExp(t) }))?.text).toContain(t)
+  }
+  await painel.unmount()
+  definirIdioma('pt')
+})
+
+test('a meta de hoje vem escrita ao lado da barra da semana', async ($, on) => {
+  semear(on)
+  const ui = await $.ui.mount({
+    plugin: 'uso-tokens',
+    component: 'Pane',
+    requestId: 'mapa-uso',
+    surface: 'terminal',
+    props: { title: 'uso-tokens', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 14 }, view: {} },
+  } as any)
+  expect((await ui.find({ type: 'Text', text: /meta hoje/ }))?.text).toContain('48% · meta hoje ┃ 70%')
   await ui.unmount()
 })
