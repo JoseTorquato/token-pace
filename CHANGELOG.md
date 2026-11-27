@@ -2,6 +2,10 @@
 
 🇧🇷 Português · 🇺🇸 English below
 
+## 1.0.1 (27/11/2026)
+
+Correções vistas no app desktop: os botões do painel vão em três linhas e todos aparecem; barras e números alinhados (fonte monoespaçada); "MCP" não aparece mais duas vezes no contexto; pastas com nome gerado (`~/OpenBot/Agents/agent-1e50281e`, worktrees) contam para o projeto de cima. O histórico é relido uma vez.
+
 ## 1.0.0 (27/11/2026)
 
 Primeira versão estável. A linha de botões do painel cabe em qualquer largura de terminal (duas linhas ou rótulos curtos quando falta espaço). O README explica o que aparece para quem usa API, sem cota semanal.
@@ -28,6 +32,10 @@ Português, inglês e espanhol. Fuso do computador. A meta do dia aparece escrit
 Barra de cota com orçamento do dia, dicas na hora certa, pergunta do modelo em tarefa simples, painel `/pace` com gráfico do contexto e últimos 7 dias, modos completo, só dicas e desligado.
 
 ---
+
+## 1.0.1 (2026-11-27)
+
+Fixes seen in the desktop app: the panel buttons wrap into three rows and all show up; bars and numbers line up (monospace font); "MCP" no longer shows twice in the context card; folders with generated names (`~/OpenBot/Agents/agent-1e50281e`, worktrees) count toward the project above them. History is re-read once.
 
 ## 1.0.0 (2026-11-27)
 

@@ -475,14 +475,26 @@ export function cortar(s: string, n: number): string {
 
 // ---------- Projetos ----------
 
-/** O nome curto do projeto: a última pasta do caminho; a pasta pessoal vira "~". */
+/** Pasta com nome gerado por ferramenta: agent-1e50281e, um id em hexadecimal, um uuid. */
+const GERADA = /^((agent|session|task|run|wt|worktree)[-_][0-9a-z]{6,}|[0-9a-f]{12,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+/** Pastas que só agrupam outras: o projeto é a de cima. */
+const GENERICAS = new Set(['agents', 'agent', 'worktrees', 'worktree', '.claude', '.claude-worktrees', 'sessions', 'tmp', 'temp'])
+
+/**
+ * O nome curto do projeto: a última pasta do caminho que não seja gerada nem
+ * genérica (`~/OpenBot/Agents/agent-1e50281e` → OpenBot); a pasta pessoal vira "~".
+ */
 export function nomeProjeto(cwd: string, home: string): string {
   const limpa = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '')
   const c = limpa(cwd)
   if (c === '') return '?'
-  if (home !== '' && c.toLowerCase() === limpa(home).toLowerCase()) return '~'
   const partes = c.split('/').filter(Boolean)
-  return partes[partes.length - 1] ?? c
+  let k = partes.length - 1
+  while (k > 0 && (GERADA.test(partes[k] ?? '') || GENERICAS.has((partes[k] ?? '').toLowerCase()))) k--
+  const caminho = partes.slice(0, k + 1).join('/')
+  const casa = limpa(home).split('/').filter(Boolean).join('/')
+  if (casa !== '' && caminho.toLowerCase() === casa.toLowerCase()) return '~'
+  return partes[k] ?? c
 }
 
 /** A, B, … Z, AA, AB… para esconder nomes num print. */

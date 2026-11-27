@@ -89,7 +89,7 @@ const OCULTAR = ['ocultar', 'hide', 'mask', 'mascarar', 'esconder', 'mostrar', '
 
 /** O índice incremental dos JSONL, guardado em $.store entre sessões. */
 type Indice = {
-  v: 2
+  v: 3
   arquivos: Record<string, { off: number; id: string | null; visto: string }>
   dias: Record<string, Record<string, Quatro>>
   sessoes: Record<string, { dia: string; modelos: Record<string, Quatro> }>
@@ -160,7 +160,7 @@ async function raizProjetos($: EngineInterface): Promise<string> {
 async function lerIndice($: EngineInterface): Promise<Indice> {
   const v = (await $.store.get('indice')) as Indice | undefined
   // A versão 1 não guardava o projeto: relê tudo uma vez.
-  return v && v.v === 2 ? v : { v: 2, arquivos: {}, dias: {}, sessoes: {}, projetos: {} }
+  return v && v.v === 3 ? v : { v: 3, arquivos: {}, dias: {}, sessoes: {}, projetos: {} }
 }
 
 async function lerDiario($: EngineInterface, hoje: string): Promise<Diario> {
@@ -807,6 +807,8 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PAINEL }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
+    // Fora do terminal, fonte monoespaçada para as barras e os números alinharem.
+    const MONO = e.surface === 'terminal' ? undefined : true
     const prefs = await usarIdioma($)
     const t = T()
     const l = await read($, leituraA)
@@ -851,19 +853,22 @@ export const register: Register = (on, options) => {
     const botao = (s: string) => `x: ${s}` // um botão "plain" desenha "tecla: rótulo"
     const grupoA = [t.barra, botao(rot.completo), botao(rot.dicas), botao(rot.desligado)]
     const grupoB = [botao(rot.fixar), '│', botao(rot.idioma), '│', botao(rot.ocultar), '│', botao(rot.legenda)]
-    const umaLinha = largura([...grupoA, '│', ...grupoB]) <= cols - 2
+    // Fora do terminal as teclas viram caixinhas e a fonte muda: a conta de largura não vale, então
+    // os botões vão em três linhas curtas.
+    const noTerminal = e.surface === 'terminal'
+    const umaLinha = noTerminal && largura([...grupoA, '│', ...grupoB]) <= cols - 2
     if (!umaLinha && largura(grupoB) > cols - 2) {
       rot.fixar = prefs.painelFixo ? '■' : '□'
       rot.idioma = idioma().toUpperCase()
       rot.ocultar = prefs.ocultar ? '■' : '□'
       rot.legenda = vista === 'legenda' ? '←' : '?'
     }
-    const R = Math.max(10, (e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 30) - (umaLinha ? 1 : 2))
+    const R = Math.max(10, (e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 30) - (umaLinha ? 1 : noTerminal ? 2 : 3))
     const MOLDURA = 3 // borda de cima, título, borda de baixo
 
     const card = (titulo: string, cor: string, filhos: RenderChildren[]) => (
       <Box key={titulo} flexDirection="column" borderStyle="round" borderColor={cor} paddingX={1} width={colW}>
-        <Text bold color={cor}>
+        <Text mono={MONO} bold color={cor}>
           {titulo}
         </Text>
         {filhos}
@@ -872,19 +877,19 @@ export const register: Register = (on, options) => {
     const linha = (rotulo: string, barraEl: RenderChildren, valor: string, corValor?: string) => (
       <Box key={rotulo} flexDirection="row">
         <Box width={ROT} flexShrink={0}>
-          <Text dimColor>{cortar(rotulo, ROT - 1)}</Text>
+          <Text mono={MONO} dimColor>{cortar(rotulo, ROT - 1)}</Text>
         </Box>
         <Box width={W} flexShrink={0} flexDirection="row">
           {barraEl}
         </Box>
         <Box width={VALW} flexShrink={0}>
-          <Text color={corValor}> {cortar(valor, VALW - 1)}</Text>
+          <Text mono={MONO} color={corValor}> {cortar(valor, VALW - 1)}</Text>
         </Box>
       </Box>
     )
     const barraEl = (pct: number, cor: string, marca: number | null = null) =>
-      segmentosBarra(pct, marca, W).map(s => <Text {...corDoSegmento(s, cor)}>{s.t}</Text>)
-    const vazio = (k: string) => <Text key={k}> </Text>
+      segmentosBarra(pct, marca, W).map(s => <Text mono={MONO} {...corDoSegmento(s, cor)}>{s.t}</Text>)
+    const vazio = (k: string) => <Text mono={MONO} key={k}> </Text>
 
     // --- Sua cota da semana (sempre inteira) ---
     const usadoHoje = l && l.semanaPct !== null && l.hojeInicioPct !== null ? Math.max(0, l.semanaPct - l.hojeInicioPct) : null
@@ -895,7 +900,7 @@ export const register: Register = (on, options) => {
     const folgado = R >= 24
     const semanaLinhas: RenderChildren[] = []
     if (l?.semanaPct == null) {
-      semanaLinhas.push(<Text dimColor>{cortar(t.semDadosCota, dentro)}</Text>)
+      semanaLinhas.push(<Text mono={MONO} dimColor>{cortar(t.semDadosCota, dentro)}</Text>)
     } else {
       semanaLinhas.push(
         linha(
@@ -926,14 +931,14 @@ export const register: Register = (on, options) => {
         )
       }
       if (folgado) semanaLinhas.push(vazio('s-vazio'))
-      semanaLinhas.push(<Text color={frase.cor}>{cortar(frase.texto, dentro)}</Text>)
+      semanaLinhas.push(<Text mono={MONO} color={frase.cor}>{cortar(frase.texto, dentro)}</Text>)
       semanaLinhas.push(
-        <Text dimColor>
+        <Text mono={MONO} dimColor>
           {cortar(`${reset !== null ? t.volta(quando(reset)) : ''}${l.diasUteis !== null ? t.diasTrabalho(l.diasUteis) : ''}`, dentro)}
         </Text>,
       )
       if (folgado && marca !== null) {
-        semanaLinhas.push(<Text dimColor>{cortar(t.legendaMarca(fmtPct(Math.min(100, marca))), dentro)}</Text>)
+        semanaLinhas.push(<Text mono={MONO} dimColor>{cortar(t.legendaMarca(fmtPct(Math.min(100, marca))), dentro)}</Text>)
       }
     }
     const cardSemana = card(t.tituloCota, corS, semanaLinhas)
@@ -953,7 +958,7 @@ export const register: Register = (on, options) => {
       ]
       let resta = max - 1
       if (prefs.compactarEm !== null && resta >= 6) {
-        itens.push(<Text dimColor>{cortar(`${' '.repeat(ROT)}${t.autoLinha(prefs.compactarEm)}`, dentro)}</Text>)
+        itens.push(<Text mono={MONO} dimColor>{cortar(`${' '.repeat(ROT)}${t.autoLinha(prefs.compactarEm)}`, dentro)}</Text>)
         resta -= 1
       }
       const ALT = resta >= 12 ? 6 : resta >= 8 ? 4 : 0
@@ -961,7 +966,7 @@ export const register: Register = (on, options) => {
         const pontos = historico.slice(-Math.max(8, dentro - 5)).map(p => p.pct)
         itens.push(vazio('c-vazio1'))
         if (pontos.length === 0) {
-          itens.push(<Text dimColor>{cortar(t.graficoEmBreve, dentro)}</Text>)
+          itens.push(<Text mono={MONO} dimColor>{cortar(t.graficoEmBreve, dentro)}</Text>)
           resta -= 2
         } else {
           const grafico = graficoContexto(pontos, ALT)
@@ -971,19 +976,26 @@ export const register: Register = (on, options) => {
             itens.push(
               <Box key={`g${i}`} flexDirection="row">
                 <Box width={5} flexShrink={0}>
-                  <Text dimColor>{eixo(i).padStart(4)}</Text>
+                  <Text mono={MONO} dimColor>{eixo(i).padStart(4)}</Text>
                 </Box>
                 {segs.map(c => (
-                  <Text {...corDaCelula(c)}>{c.t}</Text>
+                  <Text mono={MONO} {...corDaCelula(c)}>{c.t}</Text>
                 ))}
               </Box>,
             ),
           )
-          itens.push(<Text dimColor>{cortar(t.legendaGrafico, dentro)}</Text>)
+          itens.push(<Text mono={MONO} dimColor>{cortar(t.legendaGrafico, dentro)}</Text>)
           resta -= ALT + 2
         }
       }
-      const cats = ctx?.categorias ?? []
+      const cats: { nome: string; tokens: number; cor: string }[] = []
+      for (const c0 of ctx?.categorias ?? []) {
+        const nome = nomeCategoria(c0.nome)
+        const ja = cats.find(x => x.nome === nome)
+        if (ja) ja.tokens += c0.tokens
+        else cats.push({ nome, tokens: c0.tokens, cor: c0.cor })
+      }
+      cats.sort((a, b) => b.tokens - a.tokens)
       if (cats.length > 0 && resta >= 3) {
         const maxCat = Math.max(1, ...cats.map(c => c.tokens))
         const n = Math.min(5, cats.length, resta - 1)
@@ -991,7 +1003,7 @@ export const register: Register = (on, options) => {
         cats.slice(0, n).forEach(c =>
           itens.push(
             linha(
-              nomeCategoria(c.nome),
+              c.nome,
               barraEl((c.tokens / maxCat) * 100, c.cor),
               `${fmt(c.tokens)} · ${Math.round((c.tokens / janela) * 100)}%`,
             ),
@@ -1002,14 +1014,14 @@ export const register: Register = (on, options) => {
       const mcp = ctx?.mcp ?? []
       if (mcp.length > 0 && resta >= 3) {
         const n = Math.min(4, mcp.length, resta - 1)
-        itens.push(<Text dimColor>{t.mcpCarregado}</Text>)
+        itens.push(<Text mono={MONO} dimColor>{t.mcpCarregado}</Text>)
         mcp.slice(0, n).forEach((m, i) =>
           itens.push(
             <Box key={`mcp-${m.servidor}`} flexDirection="row">
               <Box width={ROT} flexShrink={0}>
-                <Text color={m.usado ? 'success' : 'warning'}>{m.usado ? t.usado : t.semUso}</Text>
+                <Text mono={MONO} color={m.usado ? 'success' : 'warning'}>{m.usado ? t.usado : t.semUso}</Text>
               </Box>
-              <Text>{cortar(`${nomeVisivel('servidor', m.servidor, i)} · ${fmt(m.tokens)}`, dentro - ROT)}</Text>
+              <Text mono={MONO}>{cortar(`${nomeVisivel('servidor', m.servidor, i)} · ${fmt(m.tokens)}`, dentro - ROT)}</Text>
             </Box>,
           ),
         )
@@ -1025,13 +1037,13 @@ export const register: Register = (on, options) => {
       const nSubs = comSubs ? Math.min(3, subs.length) : 0
       const k = Math.max(1, max - (guia ? 4 : 0) - (comSubs ? nSubs + 1 : 0))
       const maxEtapa = Math.max(1, ...etapas.map(x => x.entrada + x.saida))
-      if (etapas.length === 0) itens.push(<Text dimColor>{t.nenhumTurno}</Text>)
+      if (etapas.length === 0) itens.push(<Text mono={MONO} dimColor>{t.nenhumTurno}</Text>)
       etapas.slice(-k).forEach(x =>
         itens.push(
           linha(
             `#${x.n} ${x.hora} ${x.modelo}`,
             segmentosBarra(((x.entrada + x.saida) / maxEtapa) * 100, null, W).map(s => (
-              <Text {...corDoSegmento(s, corModelo(x.modelo))}>{s.t}</Text>
+              <Text mono={MONO} {...corDoSegmento(s, corModelo(x.modelo))}>{s.t}</Text>
             )),
             `${fmt(x.entrada + x.saida)}${x.agente ? t.sub : x.ferramentas ? t.ferr(x.ferramentas) : ''}`,
           ),
@@ -1039,13 +1051,13 @@ export const register: Register = (on, options) => {
       )
       if (comSubs) {
         const maxSub = Math.max(1, ...subs.map(s => s.tokens))
-        itens.push(<Text dimColor>{t.subagentes}</Text>)
+        itens.push(<Text mono={MONO} dimColor>{t.subagentes}</Text>)
         subs.slice(-nSubs).forEach((s, i) =>
           itens.push(
             linha(
               nomeVisivel('subagente', s.rotulo, i),
               segmentosBarra((s.tokens / maxSub) * 100, null, W).map(g => (
-                <Text {...corDoSegmento(g, corModelo(s.modelo))}>{g.t}</Text>
+                <Text mono={MONO} {...corDoSegmento(g, corModelo(s.modelo))}>{g.t}</Text>
               )),
               `${fmt(s.tokens)} · ${s.modelo}`,
             ),
@@ -1053,7 +1065,7 @@ export const register: Register = (on, options) => {
         )
       }
       if (guia) {
-        itens.push(<Text dimColor>{t.qualModelo}</Text>)
+        itens.push(<Text mono={MONO} dimColor>{t.qualModelo}</Text>)
         ;(
           [
             ['opus', t.usoOpus],
@@ -1064,9 +1076,9 @@ export const register: Register = (on, options) => {
           itens.push(
             <Box key={`guia-${m}`} flexDirection="row">
               <Box width={ROT} flexShrink={0}>
-                <Text color={corModelo(m)}>{`  ■ ${m}`}</Text>
+                <Text mono={MONO} color={corModelo(m)}>{`  ■ ${m}`}</Text>
               </Box>
-              <Text dimColor>{cortar(uso, dentro - ROT)}</Text>
+              <Text mono={MONO} dimColor>{cortar(uso, dentro - ROT)}</Text>
             </Box>,
           ),
         )
@@ -1089,14 +1101,14 @@ export const register: Register = (on, options) => {
         return (
           <Box key={d.dia} flexDirection="row">
             <Box width={ROT} flexShrink={0}>
-              <Text dimColor>{`${diaDaSemana(meioDia(d.dia))} ${idioma() === 'en' ? `${d.dia.slice(5, 7)}/${d.dia.slice(8, 10)}` : `${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}`}`}</Text>
+              <Text mono={MONO} dimColor>{`${diaDaSemana(meioDia(d.dia))} ${idioma() === 'en' ? `${d.dia.slice(5, 7)}/${d.dia.slice(8, 10)}` : `${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}`}`}</Text>
             </Box>
             <Box width={W} flexShrink={0} flexDirection="row">
               {partes.map(([m, v]) => (
-                <Text color={corModelo(m)}>{'█'.repeat(Math.max(1, Math.round((v / Math.max(1, total)) * w)))}</Text>
+                <Text mono={MONO} color={corModelo(m)}>{'█'.repeat(Math.max(1, Math.round((v / Math.max(1, total)) * w)))}</Text>
               ))}
             </Box>
-            <Text dimColor> {total === 0 ? '—' : fmt(total)}</Text>
+            <Text mono={MONO} dimColor> {total === 0 ? '—' : fmt(total)}</Text>
           </Box>
         )
       })
@@ -1104,14 +1116,14 @@ export const register: Register = (on, options) => {
         modelos.length > 0 ? (
           <Box key="legenda" flexDirection="row">
             <Box width={ROT} flexShrink={0}>
-              <Text dimColor>{t.legendaDias}</Text>
+              <Text mono={MONO} dimColor>{t.legendaDias}</Text>
             </Box>
             {modelos.map(m => (
-              <Text color={corModelo(m)}>■ {m}  </Text>
+              <Text mono={MONO} color={corModelo(m)}>■ {m}  </Text>
             ))}
           </Box>
         ) : (
-          <Text dimColor>{t.lendoHistorico}</Text>
+          <Text mono={MONO} dimColor>{t.lendoHistorico}</Text>
         ),
       )
       return card(t.tituloDias, 'suggestion', itens)
@@ -1122,7 +1134,7 @@ export const register: Register = (on, options) => {
       const itens: RenderChildren[] = []
       const total = projetos.lista.reduce((n, p) => n + p.tokens, 0)
       if (total === 0) {
-        itens.push(<Text dimColor>{t.semProjetos}</Text>)
+        itens.push(<Text mono={MONO} dimColor>{t.semProjetos}</Text>)
       } else {
         const n = Math.max(1, Math.min(5, max - 2, projetos.lista.length))
         const topo = projetos.lista.slice(0, projetos.lista.length > n ? n - 1 : n)
@@ -1136,7 +1148,7 @@ export const register: Register = (on, options) => {
           ),
         )
         const desde = projetos.desde ? diaDaSemana(meioDia(projetos.desde)) : ''
-        itens.push(<Text dimColor>{cortar(t.notaProjetos(desde), dentro)}</Text>)
+        itens.push(<Text mono={MONO} dimColor>{cortar(t.notaProjetos(desde), dentro)}</Text>)
       }
       return { el: card(t.tituloProjetos, 'merged', itens), alt: MOLDURA + itens.length }
     }
@@ -1146,15 +1158,15 @@ export const register: Register = (on, options) => {
       ...t.legenda.map(([simbolo, cor, texto], i) => (
         <Box key={`leg${i}`} flexDirection="row">
           <Box width={8} flexShrink={0}>
-            <Text color={cor === 'dim' ? undefined : cor} dimColor={cor === 'dim'}>
+            <Text mono={MONO} color={cor === 'dim' ? undefined : cor} dimColor={cor === 'dim'}>
               {simbolo}
             </Text>
           </Box>
-          <Text>{cortar(texto, cols - 14)}</Text>
+          <Text mono={MONO}>{cortar(texto, cols - 14)}</Text>
         </Box>
       )),
-      <Text key="leg-vazio"> </Text>,
-      <Text key="leg-teclas" dimColor>
+      <Text mono={MONO} key="leg-vazio"> </Text>,
+      <Text mono={MONO} key="leg-teclas" dimColor>
         {cortar(t.legendaTeclas, cols - 6)}
       </Text>,
     ])
@@ -1170,7 +1182,7 @@ export const register: Register = (on, options) => {
       />
     )
     const PROXIMO: Record<Idioma, Idioma> = { pt: 'en', en: 'es', es: 'pt' }
-    const itensA = [<Text dimColor>{t.barra}</Text>, opcao('completo', '1'), opcao('dicas', '2'), opcao('desligado', '3')]
+    const itensA = [<Text mono={MONO} dimColor>{t.barra}</Text>, opcao('completo', '1'), opcao('dicas', '2'), opcao('desligado', '3')]
     const itensB = [
       <Button
         key="fixar"
@@ -1180,7 +1192,7 @@ export const register: Register = (on, options) => {
         label={rot.fixar}
         onPress={() => mudarPrefs($, p => ({ ...p, painelFixo: !p.painelFixo }))}
       />,
-      <Text dimColor>│</Text>,
+      <Text mono={MONO} dimColor>│</Text>,
       <Button
         key="idioma"
         plain
@@ -1188,7 +1200,7 @@ export const register: Register = (on, options) => {
         label={rot.idioma}
         onPress={() => mudarPrefs($, p => ({ ...p, idioma: PROXIMO[idioma()] }))}
       />,
-      <Text dimColor>│</Text>,
+      <Text mono={MONO} dimColor>│</Text>,
       <Button
         key="ocultar"
         plain
@@ -1197,7 +1209,7 @@ export const register: Register = (on, options) => {
         label={rot.ocultar}
         onPress={() => mudarPrefs($, p => ({ ...p, ocultar: !p.ocultar }))}
       />,
-      <Text dimColor>│</Text>,
+      <Text mono={MONO} dimColor>│</Text>,
       <Button
         key="legenda"
         plain
@@ -1209,8 +1221,17 @@ export const register: Register = (on, options) => {
     const controles = umaLinha ? (
       <Box key="controles" flexDirection="row" gap={2}>
         {itensA}
-        <Text dimColor>│</Text>
+        <Text mono={MONO} dimColor>│</Text>
         {itensB}
+      </Box>
+    ) : noTerminal ? (
+      <Box key="controles" flexDirection="column">
+        <Box key="controles-a" flexDirection="row" gap={2}>
+          {itensA}
+        </Box>
+        <Box key="controles-b" flexDirection="row" gap={2}>
+          {itensB}
+        </Box>
       </Box>
     ) : (
       <Box key="controles" flexDirection="column">
@@ -1218,7 +1239,10 @@ export const register: Register = (on, options) => {
           {itensA}
         </Box>
         <Box key="controles-b" flexDirection="row" gap={2}>
-          {itensB}
+          {itensB.slice(0, 3)}
+        </Box>
+        <Box key="controles-c" flexDirection="row" gap={2}>
+          {itensB.slice(4)}
         </Box>
       </Box>
     )

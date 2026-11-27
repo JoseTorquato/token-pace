@@ -582,3 +582,28 @@ test('linha de botões: uma linha no terminal largo, duas no estreito, sempre co
     await ui.unmount()
   }
 })
+
+test('projeto: pastas geradas e genéricas contam para a de cima', async () => {
+  expect(nomeProjeto('C:/Users/fulano/OpenBot/Agents/agent-1e50281e', 'C:/Users/fulano')).toBe('OpenBot')
+  expect(nomeProjeto('/home/ana/app/.claude/worktrees/agent-a5993ab0', '/home/ana')).toBe('app')
+  expect(nomeProjeto('/home/ana/projetos/site-loja', '/home/ana')).toBe('site-loja')
+  expect(nomeProjeto('/home/ana/.claude/worktrees/3f2a9c1d7e4b', '/home/ana')).toBe('~')
+  expect(nomeProjeto('/home/ana/x/1f0e6a3c-9b2d-4e8f-a1b2-c3d4e5f60718', '/home/ana')).toBe('x')
+  expect(nomeProjeto('/home/ana/projetos/cafe2024', '/home/ana')).toBe('cafe2024')
+})
+
+test('app desktop: botões em três linhas, todos presentes', async ($, on) => {
+  semear(on)
+  const ui = await $.ui.mount({
+    plugin: 'token-pace',
+    component: 'Pane',
+    requestId: 'mapa-uso',
+    surface: 'desktop',
+    props: { title: 'token-pace', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  } as any)
+  for (const k of ['modo-completo', 'modo-dicas', 'modo-desligado', 'fixar', 'idioma', 'ocultar', 'legenda']) {
+    expect(await ui.find({ type: 'Button', key: k })).toBeDefined()
+  }
+  expect(await ui.find({ type: 'Box', key: 'controles-c' })).toBeDefined()
+  await ui.unmount()
+})
