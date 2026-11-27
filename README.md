@@ -92,7 +92,7 @@ Quando a mensagem parece simples (tradução, resumo, legenda, título, formata�
 - **Manter**: segue no modelo atual.
 - **Não perguntar hoje**: a pergunta não volta mais naquele dia.
 
-A pergunta aparece no máximo uma vez a cada 15 minutos. Com a conversa já grande (mais de 60 mil tokens de contexto), ela não aparece, porque trocar de modelo nessa hora relê tudo sem cache e sairia mais caro. No lugar dela vem uma dica para abrir uma sessão nova. Se a tarefa parece pesada e você está no Haiku, aparece uma dica sugerindo o Sonnet.
+Se você escolher manter o modelo, a pergunta não volta por 15 minutos. Com a conversa já grande (mais de 60 mil tokens de contexto), ela aparece avisando que trocar nessa hora relê tudo sem cache e costuma sair mais caro naquela mensagem; o padrão passa a ser manter, mas a escolha continua sua. Se a tarefa parece pesada e você está no Haiku, aparece uma dica sugerindo o Sonnet.
 
 ## Privacidade
 

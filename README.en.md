@@ -94,7 +94,7 @@ When your message looks simple (translation, summary, caption, title, formatting
 - **Keep**: stays on the current model.
 - **Don't ask today**: the question won't come back that day.
 
-At most once every 15 minutes. In a long conversation (over 60k tokens of context) it doesn't ask, because switching models then re-reads everything without cache and costs more; instead it suggests a new session. If the task looks heavy and you're on Haiku, a tip suggests Sonnet.
+If you keep the model, it won't ask again for 15 minutes. In a long conversation (over 60k tokens of context) it still asks, but warns that switching now re-reads everything without cache and usually costs more for that message; keeping becomes the default, and the choice stays yours. If the task looks heavy and you're on Haiku, a tip suggests Sonnet.
 
 ## Privacy
 

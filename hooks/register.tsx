@@ -462,29 +462,32 @@ async function perguntarModelo($: EngineInterface, texto: string) {
   const caro = modelo === 'opus' || modelo === 'fable'
   if (av.tipo !== 'simples' || !caro) return
   if (diario.avisos.includes(`naoperguntar:${diario.dia}`)) return
+  // Quem escolheu manter o modelo não é perguntado de novo por 15 minutos.
   if (agora - est.ultimaPergunta < 15 * 60 * 1000) return
-  est.ultimaPergunta = agora
 
-  // Trocar de modelo no meio de uma conversa grande relê tudo sem cache: aí não compensa.
+  // A escolha é sempre da pessoa. Numa conversa grande, trocar relê tudo sem
+  // cache e costuma sair mais caro: a pergunta diz isso e o padrão é manter.
   const l = await read($, leituraA)
   const ctxTok = l?.ctxTokens ?? 0
-  if (ctxTok > 60000) {
-    await update($, dicaA, () => ({ texto: t.conversaGrande(av.motivo, modelo, fmt(ctxTok)), nivel: 'info' as const }))
-    return
-  }
-
+  const grande = ctxTok > 60000
+  const usarSonnet = grande ? t.opSonnetMesmoAssim : t.opSonnet
+  const opcoes = grande
+    ? [t.opManterBarato(modelo), usarSonnet, t.opNaoPerguntar]
+    : [usarSonnet, t.opManter(modelo), t.opNaoPerguntar]
   const resposta = await $.ui
-    .ask(t.pergunta(av.motivo, modelo), {
+    .ask(grande ? t.perguntaGrande(av.motivo, modelo, fmt(ctxTok)) : t.pergunta(av.motivo, modelo), {
       header: t.cabecalhoPergunta,
-      options: [t.opSonnet, t.opManter(modelo), t.opNaoPerguntar],
+      options: opcoes,
     })
     .catch(() => '')
-  if (resposta === t.opSonnet) {
+  if (resposta === usarSonnet) {
     est.trocaPendente = true
     await update($, dicaA, () => ({ texto: t.vemDoSonnet, nivel: 'info' as const }))
   } else if (resposta === t.opNaoPerguntar) {
     diario.avisos = [...diario.avisos, `naoperguntar:${diario.dia}`].slice(-60)
     await $.store.set('diario', diario)
+  } else {
+    est.ultimaPergunta = agora
   }
 }
 

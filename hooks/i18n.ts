@@ -132,7 +132,9 @@ type Dicionario = {
   dBomDiaCabe: (orc: string) => string
   // pergunta do modelo
   haikuPesado: (motivo: string) => string
-  conversaGrande: (motivo: string, modelo: string, tokens: string) => string
+  perguntaGrande: (motivo: string, modelo: string, tokens: string) => string
+  opManterBarato: (modelo: string) => string
+  opSonnetMesmoAssim: string
   pergunta: (motivo: string, modelo: string) => string
   cabecalhoPergunta: string
   opSonnet: string
@@ -274,8 +276,10 @@ const pt: Dicionario = {
   dBomDia: (p, v) => `Semana em ${p}%, volta ${v}.`,
   dBomDiaCabe: o => ` Para chegar lá, hoje cabem ~${o}.`,
   haikuPesado: m => `Isso parece trabalho pesado (${m}) e você está no Haiku. Ele pode errar e o retrabalho sai mais caro: /model sonnet.`,
-  conversaGrande: (m, mod, t) =>
-    `Tarefa simples (${m}) numa conversa grande no ${mod}. Trocar de modelo agora relê ${t} tokens sem cache; para coisas assim, uma sessão nova no Sonnet sai mais barato.`,
+  perguntaGrande: (m, mod, t) =>
+    `Tarefa simples (${m}), mas esta conversa já tem ${t} tokens: trocar agora relê tudo sem cache e costuma sair mais caro nesta mensagem. O mais barato para coisas assim é uma sessão nova no Sonnet. Responder esta com o Sonnet mesmo assim?`,
+  opManterBarato: m => `Manter ${m} (mais barato aqui)`,
+  opSonnetMesmoAssim: 'Usar Sonnet mesmo assim',
   pergunta: (m, mod) => `Parece uma tarefa simples (${m}). Responder esta mensagem com o Sonnet? Gasta bem menos cota que o ${mod}.`,
   cabecalhoPergunta: 'Modelo',
   opSonnet: 'Usar Sonnet nesta',
@@ -429,8 +433,10 @@ const en: Dicionario = {
   dBomDia: (p, v) => `Week at ${p}%, resets ${v}.`,
   dBomDiaCabe: o => ` To make it, today's budget is ~${o}.`,
   haikuPesado: m => `This looks like heavy work (${m}) and you're on Haiku. It may get it wrong and the rework costs more: /model sonnet.`,
-  conversaGrande: (m, mod, t) =>
-    `Simple task (${m}) in a long conversation on ${mod}. Switching models now re-reads ${t} tokens without cache; for things like this, a new session on Sonnet is cheaper.`,
+  perguntaGrande: (m, mod, t) =>
+    `Simple task (${m}), but this conversation already holds ${t} tokens: switching now re-reads it all without cache and usually costs more for this message. The cheapest for things like this is a new session on Sonnet. Answer this one with Sonnet anyway?`,
+  opManterBarato: m => `Keep ${m} (cheaper here)`,
+  opSonnetMesmoAssim: 'Use Sonnet anyway',
   pergunta: (m, mod) => `This looks like a simple task (${m}). Answer this message with Sonnet? It uses far less quota than ${mod}.`,
   cabecalhoPergunta: 'Model',
   opSonnet: 'Use Sonnet for this',
@@ -584,8 +590,10 @@ const es: Dicionario = {
   dBomDia: (p, v) => `Semana al ${p}%, se reinicia ${v}.`,
   dBomDiaCabe: o => ` Para llegar, hoy caben ~${o}.`,
   haikuPesado: m => `Esto parece trabajo pesado (${m}) y estás en Haiku. Puede equivocarse y rehacerlo cuesta más: /model sonnet.`,
-  conversaGrande: (m, mod, t) =>
-    `Tarea simple (${m}) en una conversación larga en ${mod}. Cambiar de modelo ahora relee ${t} tokens sin caché; para cosas así, una sesión nueva en Sonnet sale más barata.`,
+  perguntaGrande: (m, mod, t) =>
+    `Tarea simple (${m}), pero esta conversación ya tiene ${t} tokens: cambiar ahora relee todo sin caché y suele salir más caro en este mensaje. Lo más barato para esto es una sesión nueva en Sonnet. ¿Responder esta con Sonnet de todos modos?`,
+  opManterBarato: m => `Mantener ${m} (más barato aquí)`,
+  opSonnetMesmoAssim: 'Usar Sonnet de todos modos',
   pergunta: (m, mod) => `Parece una tarea simple (${m}). ¿Responder este mensaje con Sonnet? Gasta mucha menos cuota que ${mod}.`,
   cabecalhoPergunta: 'Modelo',
   opSonnet: 'Usar Sonnet en esta',

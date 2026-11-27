@@ -94,7 +94,7 @@ Cuando tu mensaje parece simple (traducción, resumen, subtítulo, título, form
 - **Mantener**: sigue en el modelo actual.
 - **No preguntar hoy**: la pregunta no vuelve ese día.
 
-Como máximo una vez cada 15 minutos. En una conversación larga (más de 60 mil tokens de contexto) no pregunta, porque cambiar de modelo en ese momento relee todo sin caché y sale más caro; en su lugar sugiere una sesión nueva. Si la tarea parece pesada y estás en Haiku, un consejo sugiere Sonnet.
+Si eliges mantener el modelo, no vuelve a preguntar por 15 minutos. En una conversación larga (más de 60 mil tokens de contexto) igual pregunta, pero avisa que cambiar ahora relee todo sin caché y suele salir más caro en ese mensaje; mantener pasa a ser la opción por defecto, y la elección sigue siendo tuya. Si la tarea parece pesada y estás en Haiku, un consejo sugiere Sonnet.
 
 ## Privacidad
 

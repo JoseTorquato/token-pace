@@ -478,3 +478,41 @@ test('a barra mostra quanto cada mensagem relê', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /relê 144 mil\/msg/ }))?.text).toContain('relê 144 mil/msg')
   await ui.unmount()
 })
+
+test('conversa grande: a pergunta aparece com o custo, e "mesmo assim" troca para o Sonnet', async ($, on) => {
+  let pergunta = ''
+  let opcoes: string[] = []
+  let modeloDoPasso = ''
+  const loja = new Map<string, unknown>()
+  on('state.get', (_: unknown, e: any, next: any) =>
+    e.key === 'leitura' ? { value: { value: { shape: 'leitura-3', value: { ...LEITURA, ctxTokens: 380000 } }, version: 1 } } : next(e),
+  )
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('clock.now', () => ({ value: Date.parse('2026-11-26T13:00:00Z') }))
+  on('store.get', (_, e: any) => ({ value: loja.get(e.key) }) as any)
+  on('store.set', (_, e: any) => {
+    loja.set(e.key, e.value)
+    return { value: {} } as any
+  })
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e: any) => {
+    const q = e.questions?.[0]
+    pergunta = q?.question ?? ''
+    opcoes = (q?.options ?? []).map((o: any) => o.label)
+    return { result: { questions: e.questions, answers: { [pergunta]: 'Usar Sonnet mesmo assim' } } } as any
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as any)
+  on('turn.step', async function* (_, e) {
+    modeloDoPasso = e.model
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as any
+  })
+
+  await $.prompt.submit({ text: 'traduza uma frase para o inglês', wait: false } as any)
+  expect(pergunta).toContain('esta conversa já tem 380 mil tokens')
+  expect(opcoes[0]).toBe('Manter opus (mais barato aqui)')
+  await $.turn.start({ text: 'x', turnId: 't9' } as any)
+  for await (const _ of $.turn.step({ turnId: 't9', index: 0, model: 'claude-opus-5-5', messageCount: 1 } as any)) {
+    // consome o stream
+  }
+  expect(modeloDoPasso).toBe('sonnet')
+})
