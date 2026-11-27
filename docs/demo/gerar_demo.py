@@ -19,7 +19,7 @@ FONTE = 'C:/Windows/Fonts/CascadiaMono.ttf'
 FONTE_LEGENDA = 'C:/Windows/Fonts/segoeui.ttf'
 FONTE_LEGENDA_B = 'C:/Windows/Fonts/segoeuib.ttf'
 TAM = 15
-COLS, LINHAS = 124, 38
+COLS, LINHAS = 140, 38
 FPS = 12
 
 COR = {
@@ -71,7 +71,26 @@ TX = {
         desligada='desligada', fixo='painel fixo', idioma='idioma',
         cats=['Conversa', 'Ferramentas', 'MCP', 'Skills', 'CLAUDE.md'],
         semana_curta=['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'],
-        ferr='ferr.',
+        ferr='ferr.', ocultar='ocultar nomes', bt_legenda='? legenda', bt_voltar='← painel',
+        titulo_proj='PARA ONDE FOI A SEMANA · por projeto', outros='outros', projeto='projeto',
+        nota_proj='% dos tokens desde sáb (estimativa: a cota não vem por projeto)',
+        titulo_legenda='LEGENDA · o que cada coisa quer dizer',
+        legenda=[
+            ('┃', 'text', 'meta de hoje: até onde a semana pode ir no fim do dia para a cota durar até o reset'),
+            ('█', 'success', 'verde: no ritmo · contexto abaixo de 50%'),
+            ('█', 'warning', 'amarelo: perto do orçamento do dia · contexto entre 50% e 70%'),
+            ('█', 'error', 'vermelho: passou do orçamento ou a cota vai faltar · contexto acima de 70%'),
+            ('hoje', 'dim', '"hoje 4% de 15%": quanto da semana você gastou hoje, contra o orçamento do dia'),
+            ('5h', 'dim', 'a janela de 5 horas do plano e a hora em que ela libera'),
+            ('▁▃▅▇', 'success', 'gráfico do contexto: uma coluna por turno; a linha ── marca 70%'),
+            ('✓ ○', 'warning', 'servidor MCP usado nesta sessão (✓) ou carregado sem uso (○), pesando em toda mensagem'),
+            ('■', 'claude', 'opus'),
+            ('■', 'suggestion', 'sonnet'),
+            ('■', 'success', 'haiku'),
+            ('tokens', 'dim', 'entrada + saída + cache escrito; o cache lido fica de fora (é barato)'),
+            ('%', 'dim', '"por projeto" é estimativa pelos tokens: a Anthropic não informa a cota por projeto'),
+        ],
+        teclas='teclas: 1 2 3 modo da barra · f painel fixo · l idioma · m ocultar nomes · h legenda',
     ),
     'en': dict(
         semana='week', hoje='today', de='of', contexto='context', modelo='model', sessao='session', dica='tip',
@@ -85,7 +104,26 @@ TX = {
         desligada='off', fixo='pinned panel', idioma='language',
         cats=['Messages', 'Tools', 'MCP', 'Skills', 'CLAUDE.md'],
         semana_curta=['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-        ferr='tools',
+        ferr='tools', ocultar='hide names', bt_legenda='? legend', bt_voltar='← panel',
+        titulo_proj='WHERE THE WEEK WENT · by project', outros='others', projeto='project',
+        nota_proj='% of tokens since Sat (estimate: not reported per project)',
+        titulo_legenda='LEGEND · what everything means',
+        legenda=[
+            ('┃', 'text', "today's cap: how far the week can go by the end of the day for the quota to last until the reset"),
+            ('█', 'success', 'green: on pace · context under 50%'),
+            ('█', 'warning', "yellow: close to today's budget · context between 50% and 70%"),
+            ('█', 'error', 'red: over budget or the quota will run out · context over 70%'),
+            ('today', 'dim', '"today 4% of 15%": how much of the week you used today, against the daily budget'),
+            ('5h', 'dim', "the plan's 5-hour window and the time it frees up"),
+            ('▁▃▅▇', 'success', 'context chart: one column per turn; the ── line marks 70%'),
+            ('✓ ○', 'warning', 'MCP server used this session (✓) or loaded but unused (○), weighing on every message'),
+            ('■', 'claude', 'opus'),
+            ('■', 'suggestion', 'sonnet'),
+            ('■', 'success', 'haiku'),
+            ('tokens', 'dim', 'input + output + cache writes; cache reads are left out (they are cheap)'),
+            ('%', 'dim', '"by project" is an estimate from tokens: Anthropic does not report the quota per project'),
+        ],
+        teclas='keys: 1 2 3 bar mode · f pinned panel · l language · m hide names · h legend',
     ),
     'es': dict(
         semana='semana', hoje='hoy', de='de', contexto='contexto', modelo='modelo', sessao='sesión', dica='consejo',
@@ -99,7 +137,10 @@ TX = {
         desligada='apagada', fixo='panel fijo', idioma='idioma',
         cats=['Conversación', 'Herramientas', 'MCP', 'Skills', 'CLAUDE.md'],
         semana_curta=['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'],
-        ferr='herr.',
+        ferr='herr.', ocultar='ocultar nombres', bt_legenda='? leyenda', bt_voltar='← panel',
+        titulo_proj='A DÓNDE FUE LA SEMANA · por proyecto', outros='otros', projeto='proyecto',
+        nota_proj='% de los tokens desde sáb (estimación: la cuota no viene por proyecto)',
+        titulo_legenda='LEYENDA · qué significa cada cosa', legenda=[], teclas='',
     ),
 }
 
@@ -108,14 +149,18 @@ LEGENDAS = {
         ('Sua cota da semana sempre à vista', 'quanto cabe hoje (┃) para durar até o reset'),
         ('Tarefa simples no Opus? Ele pergunta antes', 'e só essa resposta vai para o Sonnet'),
         ('Dicas na hora certa, uma por vez', 'contexto cheio, cota apertada, MCP sem uso'),
-        ('/uso abre o painel', 'cota, contexto turno a turno, sessão e últimos 7 dias'),
+        ('/uso abre o painel', 'cota, para onde foi a semana, contexto e últimos 7 dias'),
+        ('Vai postar o print? Oculte os nomes', 'tecla m: projetos e servidores viram A, B, 1, 2'),
+        ('Ficou na dúvida? Tem legenda', 'tecla h: o que cada símbolo, cor e número quer dizer'),
         ('Português, English, Español', '/uso idioma pt | en | es'),
     ],
     'en': [
         ('Your weekly quota, always in sight', "how much fits today (┃) to last until the reset"),
         ('Simple task on Opus? It asks first', 'and only that answer goes to Sonnet'),
         ('Tips at the right time, one at a time', 'full context, tight quota, unused MCP'),
-        ('/uso opens the panel', 'quota, turn-by-turn context, session and last 7 days'),
+        ('/uso opens the panel', 'quota, where the week went, context and last 7 days'),
+        ('Posting a screenshot? Hide the names', 'key m: projects and servers become A, B, 1, 2'),
+        ('Not sure what something means? Legend', 'key h: every symbol, color and number explained'),
         ('Português, English, Español', '/uso language pt | en | es'),
     ],
 }
@@ -275,28 +320,50 @@ DIAS = [(3.1, 0.8, 0.1), (4.4, 1.2, 0.2), (2.2, 2.0, 0.3), (5.0, 0.6, 0.1), (1.4
 CTX_HIST = [8, 11, 15, 19, 22, 27, 31, 35, 38, 44, 49, 53, 58, 61, 66, 71, 74, 12, 15, 19, 22, 26, 29, 33, 36, 40, 43, 47, 50, 54]
 
 
-def painel(t, L, colunas_graf, cresce_dias, idioma_sel):
+PROJETOS = [('site-loja', 38, '1,9'), ('canal-videos', 27, '1,4'), ('app-agenda', 18, '0,9'), ('~', 9, '0,5')]
+OUTROS = (8, '0,4')
+
+
+def painel(t, L, colunas_graf, cresce_dias, idioma_sel, ocultar=False, legenda=False, aperta=None):
     T = TX[L]
     y0 = 0
     t.limpar(0, y0, COLS, 31)
     t.caixa(0, y0, COLS, 31, 'borda')
     t.spans(2, y0, [(' uso-tokens ', 'text', True)])
-    # controles
-    x = t.spans(2, y0 + 1, [(T['barra'] + '  ', 'dim'), ('1', 'suggestion'), (': ● ' + T['completa'] + '   ', 'text'),
-                            ('2', 'suggestion'), (': ○ ' + T['so_dicas'] + '   ', 'dim'), ('3', 'suggestion'),
-                            (': ○ ' + T['desligada'] + '   ', 'dim'), ('│  ', 'dim'), ('f', 'suggestion'),
-                            (': □ ' + T['fixo'] + '   ', 'dim'), ('│  ', 'dim'), ('l', 'suggestion')])
-    t.spans(x, y0 + 1, [(f": {T['idioma']}: {idioma_sel}", 'text', True)])
+
+    # controles (a tecla apertada acende por um instante)
+    def tecla(k, rot, ligado):
+        cor = 'warning' if aperta == k else 'text' if ligado else 'dim'
+        return [(k, 'suggestion'), (': ' + rot + '  ', cor, aperta == k or ligado)]
+
+    partes = [(T['barra'] + '  ', 'dim')]
+    partes += tecla('1', '● ' + T['completa'], True) + tecla('2', '○ ' + T['so_dicas'], False)
+    partes += tecla('3', '○ ' + T['desligada'], False) + [('│ ', 'dim')]
+    partes += tecla('f', '□ ' + T['fixo'], False) + [('│ ', 'dim')]
+    partes += tecla('l', f"{T['idioma']}: {idioma_sel}", True) + [('│ ', 'dim')]
+    partes += tecla('m', ('■ ' if ocultar else '□ ') + T['ocultar'], ocultar) + [('│ ', 'dim')]
+    partes += tecla('h', T['bt_voltar'] if legenda else T['bt_legenda'], legenda)
+    t.spans(2, y0 + 1, partes)
+
+    if legenda:
+        t.caixa(2, y0 + 2, COLS - 4, 18, 'text')
+        t.put(4, y0 + 3, T['titulo_legenda'], 'text', True)
+        for i, (simb, cor, texto) in enumerate(T['legenda']):
+            t.put(4, y0 + 4 + i, simb.ljust(8), cor)
+            t.put(12, y0 + 4 + i, texto, 'text')
+        t.put(4, y0 + 18, T['teclas'], 'dim')
+        return
 
     cw = (COLS - 4) // 2
     xl, xr = 2, 2 + cw + 1
     dentro = cw - 4
-    ROT, W_ = 17, min(30, dentro - 17 - 22)
+    ROT, W_ = 17, min(30, dentro - 17 - 26)
 
     def linha(x, y, rot, spans_barra, valor, cor='text'):
         t.put(x, y, rot[:ROT - 1].ljust(ROT), 'dim')
         t.spans(x + ROT, y, spans_barra)
-        t.put(x + ROT + W_, y, ' ' + valor, cor)
+        cabe = dentro - ROT - W_ - 1
+        t.put(x + ROT + W_, y, ' ' + (valor if len(valor) <= cabe else valor[: cabe - 1] + '…'), cor)
 
     # Cota
     y = y0 + 2
@@ -308,18 +375,25 @@ def painel(t, L, colunas_graf, cresce_dias, idioma_sel):
     t.put(xl + 2, y + 6, T['ritmo'], 'success')
     t.put(xl + 2, y + 7, T['volta'], 'dim')
 
-    # Sessão
+    # Para onde foi a semana
     y = y0 + 11
-    t.caixa(xl, y, cw, 19, 'claude')
+    t.caixa(xl, y, cw, 9, 'merged')
+    t.put(xl + 2, y + 1, T['titulo_proj'], 'merged', True)
+    linhas_p = [((f"{T['projeto']} {'ABCD'[i]}" if ocultar else n), p, m) for i, (n, p, m) in enumerate(PROJETOS)]
+    linhas_p.append((T['outros'], OUTROS[0], OUTROS[1]))
+    for i, (n, p, m) in enumerate(linhas_p):
+        milhoes = (m.replace(',', '.') + 'M') if L == 'en' else (m + ' mi')
+        linha(xl + 2, y + 2 + i, n, barra_spans(p / 38 * 100, W_, 'merged'), f'{p}% · {milhoes}')
+    t.put(xl + 2, y + 7, T['nota_proj'][: dentro], 'dim')
+
+    # Sessão
+    y = y0 + 20
+    t.caixa(xl, y, cw, 10, 'claude')
     t.put(xl + 2, y + 1, T['titulo_sessao'], 'claude', True)
     mx = max(e[1] for e in ETAPAS)
     for i, (rot, v, cor, fe) in enumerate(ETAPAS):
         val = tok(v * 1000, L) + (f" · {fe}{T['ferr']}" if fe else '')
         linha(xl + 2, y + 2 + i, rot, barra_spans(v / mx * 100, W_, cor), val)
-    t.put(xl + 2, y + 9, T['qual'], 'dim')
-    for i, (m, cor) in enumerate([('opus', 'claude'), ('sonnet', 'suggestion'), ('haiku', 'success')]):
-        t.put(xl + 2, y + 10 + i, f'  ■ {m}'.ljust(ROT), cor)
-        t.put(xl + 2 + ROT, y + 10 + i, T[m], 'dim')
 
     # Contexto
     y = y0 + 2
@@ -406,7 +480,7 @@ def cena(tempo, L):
         banda(t, Y_BANDA, L, 31.3 + 6 * k, 27, 15, 18 + 9 * k, int(19 + k * 53), 214000 + int(380000 * k), dica=dica)
         prompt(t, Y_PROMPT)
         return t, 2, False
-    if tempo < 19.5:  # 4. o painel
+    if tempo < 20:  # 4. o painel
         dt = tempo - 13.5
         if dt < 0.9:
             banda(t, Y_BANDA, L, 37.3, 27, 15, 27, 72, 594000)
@@ -416,17 +490,30 @@ def cena(tempo, L):
         banda(t, Y_BANDA, L, 37.3, 27, 15, 27, 72, 594000)
         prompt(t, Y_PROMPT)
         return t, 3, False
-    if tempo < 23.5:  # 5. idiomas
-        dt = tempo - 19.5
+    rot0 = C['idiomas'][0][1]
+    if tempo < 23.5:  # 5. ocultar nomes
+        dt = tempo - 20
+        painel(t, L, len(CTX_HIST), 1, rot0, ocultar=dt >= 1.0, aperta='m' if 0.6 <= dt < 1.0 else None)
+        banda(t, Y_BANDA, L, 37.3, 27, 15, 27, 72, 594000)
+        prompt(t, Y_PROMPT)
+        return t, 4, False
+    if tempo < 28:  # 6. legenda
+        dt = tempo - 23.5
+        painel(t, L, len(CTX_HIST), 1, rot0, legenda=dt >= 0.6, aperta='h' if dt < 0.6 else None)
+        banda(t, Y_BANDA, L, 37.3, 27, 15, 27, 72, 594000)
+        prompt(t, Y_PROMPT)
+        return t, 5, False
+    if tempo < 32:  # 7. idiomas
+        dt = tempo - 28
         L2, rot = C['idiomas'][0 if dt < 0.8 else 1 if dt < 2.2 else 2]
         painel(t, L2, len(CTX_HIST), 1, rot)
         banda(t, Y_BANDA, L2, 37.3, 27, 15, 27, 72, 594000)
         prompt(t, Y_PROMPT)
-        return t, 4, False
+        return t, 6, False
     return t, None, True
 
 
-DURACAO = 27.0
+DURACAO = 35.5
 
 # ---------- Desenho dos quadros ----------
 
