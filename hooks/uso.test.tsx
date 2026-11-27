@@ -563,3 +563,22 @@ test('escolheu o subagente: o modelo principal recebe a instrução de delegar, 
   }
   expect(modeloDoPasso).toBe('claude-opus-5-5')
 })
+
+test('linha de botões: uma linha no terminal largo, duas no estreito, sempre com todos os botões', async ($, on) => {
+  semear(on)
+  for (const [colunas, duasLinhas] of [[210, false], [140, false], [130, true], [100, true], [80, true], [60, true]] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'token-pace',
+      component: 'Pane',
+      requestId: 'mapa-uso',
+      surface: 'terminal',
+      props: { title: 'token-pace', isFocused: true, bodyColumns: colunas, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+    } as any)
+    for (const k of ['modo-completo', 'modo-dicas', 'modo-desligado', 'fixar', 'idioma', 'ocultar', 'legenda']) {
+      expect(await ui.find({ type: 'Button', key: k })).toBeDefined()
+    }
+    expect(`${colunas}:${(await ui.find({ type: 'Box', key: 'controles-b' })) !== undefined}`).toBe(`${colunas}:${duasLinhas}`)
+    expect((await ui.find({ type: 'Text', text: /SUA COTA DA SEMANA/ }))?.text).toContain('SUA COTA')
+    await ui.unmount()
+  }
+})

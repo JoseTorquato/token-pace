@@ -6,6 +6,8 @@ For people on Claude Code's Pro (or Max) plan who don't want their weekly quota 
 
 ![token-pace in action](docs/demo-en.gif)
 
+Works on the Pro and Max plans. If you use Claude Code with an API key there is no weekly quota: the bar shows only context, model and session, and everything else works the same.
+
 ## Install
 
 In the terminal, inside Claude Code:

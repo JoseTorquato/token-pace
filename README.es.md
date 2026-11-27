@@ -6,6 +6,8 @@ Para quien usa Claude Code en el plan Pro (o Max) y no quiere quedarse sin cuota
 
 ![token-pace en acción](docs/demo-en.gif)
 
+Funciona en los planes Pro y Max. Si usas Claude Code con una clave de API no hay cuota semanal: la barra muestra solo el contexto, el modelo y la sesión, y lo demás funciona igual.
+
 ## Instalar
 
 En la terminal, dentro de Claude Code:

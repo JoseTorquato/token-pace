@@ -6,6 +6,8 @@ Para quem usa o Claude Code no plano Pro (ou Max) e não quer ver a cota semanal
 
 ![token-pace em ação](docs/demo-pt.gif)
 
+Funciona no plano Pro e no Max. Quem usa o Claude Code por chave de API não tem cota semanal: a barra mostra só o contexto, o modelo e a sessão, e o resto segue igual.
+
 ## Instalar
 
 No terminal, dentro do Claude Code:

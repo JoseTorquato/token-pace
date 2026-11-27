@@ -837,7 +837,28 @@ export const register: Register = (on, options) => {
     const W = Math.max(8, Math.min(36, dentro - ROT - VAL))
     const VALW = Math.max(6, dentro - ROT - W)
     // Altura: tudo tem que caber nas linhas que o painel tem, sem rolar.
-    const R = Math.max(10, (e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 30) - 1) // 1 linha: controles
+    // Linha de botões: uma linha se couber; senão duas (modos | o resto); muito estreito, rótulos curtos.
+    const rot = {
+      completo: `${prefs.modo === 'completo' ? '●' : '○'} ${t.completa}`,
+      dicas: `${prefs.modo === 'dicas' ? '●' : '○'} ${t.soDicas}`,
+      desligado: `${prefs.modo === 'desligado' ? '●' : '○'} ${t.desligada}`,
+      fixar: `${prefs.painelFixo ? '■' : '□'} ${t.painelFixo}`,
+      idioma: `${t.idiomaBotao}: ${idioma().toUpperCase()}${prefs.idioma === 'auto' ? ' (auto)' : ''}`,
+      ocultar: `${prefs.ocultar ? '■' : '□'} ${t.botaoOcultar}`,
+      legenda: vista === 'legenda' ? t.botaoVoltar : t.botaoLegenda,
+    }
+    const largura = (partes: string[]) => partes.reduce((n, p) => n + p.length, 0) + 2 * (partes.length - 1)
+    const botao = (s: string) => `x: ${s}` // um botão "plain" desenha "tecla: rótulo"
+    const grupoA = [t.barra, botao(rot.completo), botao(rot.dicas), botao(rot.desligado)]
+    const grupoB = [botao(rot.fixar), '│', botao(rot.idioma), '│', botao(rot.ocultar), '│', botao(rot.legenda)]
+    const umaLinha = largura([...grupoA, '│', ...grupoB]) <= cols - 2
+    if (!umaLinha && largura(grupoB) > cols - 2) {
+      rot.fixar = prefs.painelFixo ? '■' : '□'
+      rot.idioma = idioma().toUpperCase()
+      rot.ocultar = prefs.ocultar ? '■' : '□'
+      rot.legenda = vista === 'legenda' ? '←' : '?'
+    }
+    const R = Math.max(10, (e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 30) - (umaLinha ? 1 : 2))
     const MOLDURA = 3 // borda de cima, título, borda de baixo
 
     const card = (titulo: string, cor: string, filhos: RenderChildren[]) => (
@@ -1138,57 +1159,67 @@ export const register: Register = (on, options) => {
       </Text>,
     ])
 
-    const opcao = (m: Modo, rotulo: string, tecla: string) => (
+    const opcao = (m: Modo, tecla: string) => (
       <Button
         key={`modo-${m}`}
         plain
         hotkey={tecla}
         dimColor={prefs.modo !== m}
-        label={`${prefs.modo === m ? '●' : '○'} ${rotulo}`}
+        label={rot[m]}
         onPress={() => mudarPrefs($, p => ({ ...p, modo: m }))}
       />
     )
     const PROXIMO: Record<Idioma, Idioma> = { pt: 'en', en: 'es', es: 'pt' }
-    const controles = (
+    const itensA = [<Text dimColor>{t.barra}</Text>, opcao('completo', '1'), opcao('dicas', '2'), opcao('desligado', '3')]
+    const itensB = [
+      <Button
+        key="fixar"
+        plain
+        hotkey="p"
+        dimColor={!prefs.painelFixo}
+        label={rot.fixar}
+        onPress={() => mudarPrefs($, p => ({ ...p, painelFixo: !p.painelFixo }))}
+      />,
+      <Text dimColor>│</Text>,
+      <Button
+        key="idioma"
+        plain
+        hotkey="l"
+        label={rot.idioma}
+        onPress={() => mudarPrefs($, p => ({ ...p, idioma: PROXIMO[idioma()] }))}
+      />,
+      <Text dimColor>│</Text>,
+      <Button
+        key="ocultar"
+        plain
+        hotkey="m"
+        dimColor={!prefs.ocultar}
+        label={rot.ocultar}
+        onPress={() => mudarPrefs($, p => ({ ...p, ocultar: !p.ocultar }))}
+      />,
+      <Text dimColor>│</Text>,
+      <Button
+        key="legenda"
+        plain
+        hotkey="h"
+        label={rot.legenda}
+        onPress={() => update($, vistaA, v => (v === 'legenda' ? 'painel' : 'legenda'))}
+      />,
+    ]
+    const controles = umaLinha ? (
       <Box key="controles" flexDirection="row" gap={2}>
-        <Text dimColor>{t.barra}</Text>
-        {opcao('completo', t.completa, '1')}
-        {opcao('dicas', t.soDicas, '2')}
-        {opcao('desligado', t.desligada, '3')}
+        {itensA}
         <Text dimColor>│</Text>
-        <Button
-          key="fixar"
-          plain
-          hotkey="p"
-          dimColor={!prefs.painelFixo}
-          label={`${prefs.painelFixo ? '■' : '□'} ${t.painelFixo}`}
-          onPress={() => mudarPrefs($, p => ({ ...p, painelFixo: !p.painelFixo }))}
-        />
-        <Text dimColor>│</Text>
-        <Button
-          key="idioma"
-          plain
-          hotkey="l"
-          label={`${t.idiomaBotao}: ${idioma().toUpperCase()}${prefs.idioma === 'auto' ? ' (auto)' : ''}`}
-          onPress={() => mudarPrefs($, p => ({ ...p, idioma: PROXIMO[idioma()] }))}
-        />
-        <Text dimColor>│</Text>
-        <Button
-          key="ocultar"
-          plain
-          hotkey="m"
-          dimColor={!prefs.ocultar}
-          label={`${prefs.ocultar ? '■' : '□'} ${t.botaoOcultar}`}
-          onPress={() => mudarPrefs($, p => ({ ...p, ocultar: !p.ocultar }))}
-        />
-        <Text dimColor>│</Text>
-        <Button
-          key="legenda"
-          plain
-          hotkey="h"
-          label={vista === 'legenda' ? t.botaoVoltar : t.botaoLegenda}
-          onPress={() => update($, vistaA, v => (v === 'legenda' ? 'painel' : 'legenda'))}
-        />
+        {itensB}
+      </Box>
+    ) : (
+      <Box key="controles" flexDirection="column">
+        <Box key="controles-a" flexDirection="row" gap={2}>
+          {itensA}
+        </Box>
+        <Box key="controles-b" flexDirection="row" gap={2}>
+          {itensB}
+        </Box>
       </Box>
     )
 

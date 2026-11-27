@@ -1,6 +1,6 @@
 {
   "name": "token-pace",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "Cota semanal, orçamento do dia e dicas na hora certa para o Claude Code · Weekly quota pace and timely tips (pt / en / es)",
   "author": {
     "name": "José Torquato"
