@@ -43,17 +43,17 @@ const LEITURAS_POR_VEZ = 6
 const GUARDA_DIAS = 35
 
 // Mude a etiqueta quando o formato mudar: recusa o que a versão anterior guardou.
-const leituraA = atom({ plugin: 'uso-tokens', key: 'leitura' } as const, null, { shape: 'leitura-3' })
-const etapasA = atom({ plugin: 'uso-tokens', key: 'etapas' } as const, [], { shape: 'etapas-1' })
-const subagentesA = atom({ plugin: 'uso-tokens', key: 'subagentes' } as const, [], { shape: 'sub-1' })
-const semanaA = atom({ plugin: 'uso-tokens', key: 'semana' } as const, [], { shape: 'semana-1' })
-const contextoA = atom({ plugin: 'uso-tokens', key: 'contexto' } as const, null, { shape: 'contexto-1' })
-const dicaA = atom({ plugin: 'uso-tokens', key: 'dica' } as const, null, { shape: 'dica-1' })
-const historicoA = atom({ plugin: 'uso-tokens', key: 'historico' } as const, [], { shape: 'hist-1' })
+const leituraA = atom({ plugin: 'token-pace', key: 'leitura' } as const, null, { shape: 'leitura-3' })
+const etapasA = atom({ plugin: 'token-pace', key: 'etapas' } as const, [], { shape: 'etapas-1' })
+const subagentesA = atom({ plugin: 'token-pace', key: 'subagentes' } as const, [], { shape: 'sub-1' })
+const semanaA = atom({ plugin: 'token-pace', key: 'semana' } as const, [], { shape: 'semana-1' })
+const contextoA = atom({ plugin: 'token-pace', key: 'contexto' } as const, null, { shape: 'contexto-1' })
+const dicaA = atom({ plugin: 'token-pace', key: 'dica' } as const, null, { shape: 'dica-1' })
+const historicoA = atom({ plugin: 'token-pace', key: 'historico' } as const, [], { shape: 'hist-1' })
 const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false, idioma: 'auto', ocultar: false }
-const prefsA = atom({ plugin: 'uso-tokens', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-3' })
-const projetosA = atom({ plugin: 'uso-tokens', key: 'projetos' } as const, { desde: '', lista: [] }, { shape: 'proj-1' })
-const vistaA = atom({ plugin: 'uso-tokens', key: 'vista' } as const, 'painel' as Vista, { shape: 'vista-1' })
+const prefsA = atom({ plugin: 'token-pace', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-3' })
+const projetosA = atom({ plugin: 'token-pace', key: 'projetos' } as const, { desde: '', lista: [] }, { shape: 'proj-1' })
+const vistaA = atom({ plugin: 'token-pace', key: 'vista' } as const, 'painel' as Vista, { shape: 'vista-1' })
 
 /** O que a pessoa pode digitar depois de /uso, nos três idiomas. */
 const MODOS: Record<string, Modo> = {
@@ -180,7 +180,7 @@ async function mudarPrefs($: EngineInterface, muda: (p: Prefs) => Prefs): Promis
 
 async function abrirPainel($: EngineInterface) {
   await atualizarContexto($).catch(() => null)
-  return $.ui.open({ id: PAINEL, title: 'uso-tokens', rows: 30 })
+  return $.ui.open({ id: PAINEL, title: 'token-pace', rows: 30 })
 }
 
 // ---------- 1. Leitura dos JSONL (incremental) ----------
@@ -264,7 +264,7 @@ async function varrer($: EngineInterface) {
     await $.store.set('indice', indice)
     await publicarSemana($, indice, agora)
   } catch (erro) {
-    $.ui.log(`uso-tokens: JSONL scan stopped: ${String(erro).slice(0, 200)}`)
+    $.ui.log(`token-pace: JSONL scan stopped: ${String(erro).slice(0, 200)}`)
   } finally {
     est.varrendo = false
   }

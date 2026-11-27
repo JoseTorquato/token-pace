@@ -68,7 +68,7 @@ export type Vista = 'painel' | 'legenda'
 
 declare module 'claude-code' {
   interface PluginState {
-    'uso-tokens': {
+    'token-pace': {
       leitura: Shaped<Leitura | null>
       etapas: Shaped<Etapa[]>
       subagentes: Shaped<Subagente[]>

@@ -1,17 +1,17 @@
-# uso-tokens
+# token-pace
 
 [🇧🇷 Português](README.md) · [🇺🇸 English](README.en.md) · 🇪🇸 Español
 
 Para quien usa Claude Code en el plan Pro (o Max) y no quiere quedarse sin cuota semanal un jueves cuando el reinicio es recién el sábado.
 
-![uso-tokens en acción](docs/demo-en.gif)
+![token-pace en acción](docs/demo-en.gif)
 
 ## Instalar
 
 En la terminal, dentro de Claude Code:
 
 ```
-/plugin install uso-tokens --marketplace JoseTorquato/token-pace
+/plugin install token-pace --marketplace JoseTorquato/token-pace
 ```
 
 Responde `y` para agregar la fuente y pulsa Enter para instalarlo solo para ti. La barra aparece en la sesión actual.
@@ -19,12 +19,21 @@ Responde `y` para agregar la fuente y pulsa Enter para instalarlo solo para ti. 
 Desde el shell, fuera de Claude Code:
 
 ```
-claude plugin install uso-tokens --marketplace JoseTorquato/token-pace
+claude plugin install token-pace --marketplace JoseTorquato/token-pace
 ```
 
 En la app de escritorio, donde `/plugin` no funciona: haz clic en + junto a la caja de mensajes, luego en **Plugins**, **Add marketplace** con `JoseTorquato/token-pace` y **Add plugin**.
 
 El idioma sigue el de tu sistema. Para elegir uno: `/uso idioma es` (o `pt`, `en`, `auto`).
+
+**¿Lo instalaste antes como `uso-tokens`?** El mod ahora se llama `token-pace`. Quita el anterior e instala el nuevo:
+
+```
+/plugin uninstall uso-tokens
+/plugin install token-pace --marketplace JoseTorquato/token-pace
+```
+
+Las preferencias (modo de la barra, idioma) empiezan de cero con el nombre nuevo.
 
 ## A tu manera
 

@@ -6,7 +6,7 @@
   },
   "plugins": [
     {
-      "name": "uso-tokens",
+      "name": "token-pace",
       "source": "./"
     }
   ]

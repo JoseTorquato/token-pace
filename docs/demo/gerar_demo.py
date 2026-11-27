@@ -1,4 +1,4 @@
-"""Gera o vídeo de demonstração do uso-tokens (GIF para o README e MP4 para redes).
+"""Gera o vídeo de demonstração do token-pace (GIF para o README e MP4 para redes).
 
 Desenha a tela do terminal caractere por caractere, como o Claude Code faz,
 com os textos reais do mod. Os números são de exemplo.
@@ -329,7 +329,7 @@ def painel(t, L, colunas_graf, cresce_dias, idioma_sel, ocultar=False, legenda=F
     y0 = 0
     t.limpar(0, y0, COLS, 31)
     t.caixa(0, y0, COLS, 31, 'borda')
-    t.spans(2, y0, [(' uso-tokens ', 'text', True)])
+    t.spans(2, y0, [(' token-pace ', 'text', True)])
 
     # controles (a tecla apertada acende por um instante)
     def tecla(k, rot, ligado):
@@ -601,10 +601,10 @@ def cartao_final(L):
     img = Image.new('RGB', (W, H), COR['fundo'])
     d = ImageDraw.Draw(img)
     cy = H // 2
-    d.text((W // 2, cy - 110), 'uso-tokens', font=fim_titulo, fill=COR['text'], anchor='mm')
+    d.text((W // 2, cy - 110), 'token-pace', font=fim_titulo, fill=COR['text'], anchor='mm')
     sub = 'A cota do Claude Code sem surpresa' if L == 'pt' else 'Your Claude Code quota, no surprises'
     d.text((W // 2, cy - 55), sub, font=fim_sub, fill=COR['dim'], anchor='mm')
-    cod = '/plugin install uso-tokens --marketplace JoseTorquato/token-pace'
+    cod = '/plugin install token-pace --marketplace JoseTorquato/token-pace'
     tw = fim_cod.getlength(cod)
     d.rounded_rectangle([W // 2 - tw / 2 - 24, cy - 8, W // 2 + tw / 2 + 24, cy + 44], radius=10, fill=COR['janela'])
     d.text((W // 2, cy + 18), cod, font=fim_cod, fill=COR['success'], anchor='mm')

@@ -155,7 +155,7 @@ const semear = (on: any) =>
 test('a barra mostra semana, orçamento de hoje, 5h, contexto e a dica', async ($, on) => {
   semear(on)
   const ui = await $.ui.mount({
-    plugin: 'uso-tokens',
+    plugin: 'token-pace',
     component: 'AbovePrompt',
     surface: 'terminal',
     props: { hasSurvey: false },
@@ -171,7 +171,7 @@ test('o painel /uso desenha os quatro cartões em toda superfície', async ($, o
   semear(on)
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({
-      plugin: 'uso-tokens',
+      plugin: 'token-pace',
       component: 'Pane',
       requestId: 'mapa-uso',
       surface,
@@ -250,7 +250,7 @@ test('tarefa simples no Opus: pergunta e, se aceitar, o turno vai para o Sonnet'
 test('terminal largo: o painel vem em duas colunas, sem erro', async ($, on) => {
   semear(on)
   const ui = await $.ui.mount({
-    plugin: 'uso-tokens',
+    plugin: 'token-pace',
     component: 'Pane',
     requestId: 'mapa-uso',
     surface: 'terminal',
@@ -265,7 +265,7 @@ test('terminal largo: o painel vem em duas colunas, sem erro', async ($, on) => 
 
   // Com 30 linhas, tudo entra.
   const alto = await $.ui.mount({
-    plugin: 'uso-tokens',
+    plugin: 'token-pace',
     component: 'Pane',
     requestId: 'mapa-uso',
     surface: 'terminal',
@@ -288,7 +288,7 @@ const comModo = (on: any, modo: string) =>
           : next(e),
   )
 
-const BANDA = { plugin: 'uso-tokens', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false } } as any
+const BANDA = { plugin: 'token-pace', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false } } as any
 
 test('modo "só dicas": a barra mostra só a linha da dica', async ($, on) => {
   comModo(on, 'dicas')
@@ -313,7 +313,7 @@ test('o painel tem os controles e um toque troca o modo', async ($, on) => {
     return { value: {} } as any
   })
   const ui = await $.ui.mount({
-    plugin: 'uso-tokens',
+    plugin: 'token-pace',
     component: 'Pane',
     requestId: 'mapa-uso',
     surface: 'terminal',
@@ -358,11 +358,11 @@ test('a barra e o painel em inglês', async ($, on) => {
   expect((await banda.find({ type: 'Text', text: /today 8% of 30%/ }))?.text).toContain('today 8% of 30%')
   await banda.unmount()
   const painel = await $.ui.mount({
-    plugin: 'uso-tokens',
+    plugin: 'token-pace',
     component: 'Pane',
     requestId: 'mapa-uso',
     surface: 'terminal',
-    props: { title: 'uso-tokens', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+    props: { title: 'token-pace', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
   } as any)
   for (const t of ['YOUR WEEKLY QUOTA', 'CONTEXT', 'THIS SESSION', 'LAST 7 DAYS', "today's cap"]) {
     expect((await painel.find({ type: 'Text', text: new RegExp(t) }))?.text).toContain(t)
@@ -374,11 +374,11 @@ test('a barra e o painel em inglês', async ($, on) => {
 test('a meta de hoje vem escrita ao lado da barra da semana', async ($, on) => {
   semear(on)
   const ui = await $.ui.mount({
-    plugin: 'uso-tokens',
+    plugin: 'token-pace',
     component: 'Pane',
     requestId: 'mapa-uso',
     surface: 'terminal',
-    props: { title: 'uso-tokens', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 14 }, view: {} },
+    props: { title: 'token-pace', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 14 }, view: {} },
   } as any)
   expect((await ui.find({ type: 'Text', text: /meta hoje/ }))?.text).toContain('48% · meta hoje ┃ 70%')
   await ui.unmount()
@@ -416,11 +416,11 @@ const comProjetos = (on: any, ocultar: boolean, vista = 'painel') =>
   )
 
 const PAINEL_30 = {
-  plugin: 'uso-tokens',
+  plugin: 'token-pace',
   component: 'Pane',
   requestId: 'mapa-uso',
   surface: 'terminal',
-  props: { title: 'uso-tokens', isFocused: true, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 34 }, view: {} },
+  props: { title: 'token-pace', isFocused: true, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 34 }, view: {} },
 } as any
 
 test('para onde foi a semana: % por projeto, e nomes ocultos para print', async ($, on) => {

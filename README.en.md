@@ -1,17 +1,17 @@
-# uso-tokens
+# token-pace
 
 [🇧🇷 Português](README.md) · 🇺🇸 English · [🇪🇸 Español](README.es.md)
 
 For people on Claude Code's Pro (or Max) plan who don't want their weekly quota to run out on Thursday when it only resets on Saturday.
 
-![uso-tokens in action](docs/demo-en.gif)
+![token-pace in action](docs/demo-en.gif)
 
 ## Install
 
 In the terminal, inside Claude Code:
 
 ```
-/plugin install uso-tokens --marketplace JoseTorquato/token-pace
+/plugin install token-pace --marketplace JoseTorquato/token-pace
 ```
 
 Answer `y` to add the source and press Enter to install it for yourself. The bar shows up in the current session.
@@ -19,12 +19,21 @@ Answer `y` to add the source and press Enter to install it for yourself. The bar
 From the shell, outside Claude Code:
 
 ```
-claude plugin install uso-tokens --marketplace JoseTorquato/token-pace
+claude plugin install token-pace --marketplace JoseTorquato/token-pace
 ```
 
 In the desktop app, where `/plugin` doesn't run: click + next to the message box, then **Plugins**, **Add marketplace** with `JoseTorquato/token-pace`, then **Add plugin**.
 
 The language follows your system's. To pick one: `/uso language en` (or `pt`, `es`, `auto`).
+
+**Installed it earlier as `uso-tokens`?** The mod is now called `token-pace`. Remove the old one and install the new one:
+
+```
+/plugin uninstall uso-tokens
+/plugin install token-pace --marketplace JoseTorquato/token-pace
+```
+
+Preferences (bar mode, language) start fresh under the new name.
 
 ## Your way
 
