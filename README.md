@@ -34,8 +34,10 @@ No app desktop, onde o `/plugin` não roda: clique no + ao lado da caixa de mens
 | `/uso desligado` | Sem barra, sem dicas, sem perguntas. O `/uso` continua abrindo o painel |
 | `/uso fixar` | O painel abre sozinho em toda sessão (de novo, solta) |
 | `/uso idioma en` | Muda o idioma: `pt`, `en`, `es` ou `auto` (segue o do sistema, o padrão) |
+| `/uso legenda` | Abre a legenda: o que cada símbolo, cor e número quer dizer |
+| `/uso ocultar` | Esconde nomes de projeto, servidor MCP e subagente (vira "projeto A", "servidor 1"), bom para print. De novo, mostra |
 
-As mesmas opções ficam no topo do painel, como botões: teclas `1` completa, `2` só dicas, `3` desligada, `f` painel fixo, `l` idioma. A escolha fica guardada para as próximas sessões.
+As mesmas opções ficam no topo do painel, como botões: teclas `1` completa, `2` só dicas, `3` desligada, `f` painel fixo, `l` idioma, `m` ocultar nomes, `h` legenda. A escolha fica guardada para as próximas sessões.
 
 ## O que aparece
 
@@ -50,12 +52,13 @@ dica · Contexto em 72%: cada mensagem relê tudo e gasta mais cota. Mudou de as
 - "hoje 9% de 15%" é o orçamento do dia: o que falta da cota dividido pelos dias de trabalho até o reset.
 - As cores seguem o ritmo. Verde está no ritmo, amarelo está perto do orçamento do dia e vermelho passou dele ou a cota vai faltar.
 
-**`/uso`** abre o painel, dividido em quatro partes:
+**`/uso`** abre o painel, dividido em cinco partes:
 
 1. **Sua cota da semana**: semana, hoje (contra o orçamento) e janela de 5h, com o dia e a hora em que a cota volta.
-2. **Contexto**: gráfico do contexto turno a turno, com uma linha nos 70%. Mostra também o que ocupa a janela (conversa, ferramentas, MCP, memória) e quais servidores MCP estão carregados sem uso.
-3. **Esta sessão**: tokens por etapa (turno) e por subagente, mais um guia rápido de qual modelo usar para cada tipo de tarefa.
-4. **Últimos 7 dias**: tokens por dia e por modelo, lidos dos JSONL em `~/.claude/projects`.
+2. **Para onde foi a semana**: quanto cada projeto pesou desde o início da janela da cota. É estimativa pelos tokens, porque a Anthropic não informa a cota por projeto.
+3. **Contexto**: gráfico do contexto turno a turno, com uma linha nos 70%. Mostra também o que ocupa a janela (conversa, ferramentas, MCP, memória) e quais servidores MCP estão carregados sem uso.
+4. **Esta sessão**: tokens por etapa (turno) e por subagente, mais um guia rápido de qual modelo usar para cada tipo de tarefa.
+5. **Últimos 7 dias**: tokens por dia e por modelo, lidos dos JSONL em `~/.claude/projects`.
 
 ## Dicas na hora certa
 

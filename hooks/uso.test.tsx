@@ -11,6 +11,8 @@ import {
   fmt,
   graficoContexto,
   lerPedaco,
+  letraMascara,
+  nomeProjeto,
   orcamentoDoDia,
   preverFim,
   segmentosBarra,
@@ -278,7 +280,7 @@ test('terminal largo: o painel vem em duas colunas, sem erro', async ($, on) => 
 const comModo = (on: any, modo: string) =>
   on('state.get', (_: unknown, e: any, next: any) =>
     e.key === 'prefs'
-      ? { value: { value: { shape: 'prefs-2', value: { modo, painelFixo: false, idioma: 'pt' } }, version: 1 } }
+      ? { value: { value: { shape: 'prefs-3', value: { modo, painelFixo: false, idioma: 'pt', ocultar: false } }, version: 1 } }
       : e.key === 'leitura'
         ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
         : e.key === 'dica'
@@ -322,7 +324,7 @@ test('o painel tem os controles e um toque troca o modo', async ($, on) => {
   await ui.press({ key: 'modo-dicas' })
   expect((await ui.find({ type: 'Button', key: 'modo-dicas' }))?.props.label).toBe('● só dicas')
   // A escolha fica guardada para as próximas sessões.
-  expect(gravado).toEqual({ modo: 'dicas', painelFixo: false, idioma: 'auto' })
+  expect(gravado).toEqual({ modo: 'dicas', painelFixo: false, idioma: 'auto', ocultar: false })
   await ui.unmount()
 })
 
@@ -347,7 +349,7 @@ test('inglês e espanhol: números, dicas e tarefas', async () => {
 test('a barra e o painel em inglês', async ($, on) => {
   on('state.get', (_: unknown, e: any, next: any) =>
     e.key === 'prefs'
-      ? { value: { value: { shape: 'prefs-2', value: { modo: 'completo', painelFixo: false, idioma: 'en' } }, version: 1 } }
+      ? { value: { value: { shape: 'prefs-3', value: { modo: 'completo', painelFixo: false, idioma: 'en', ocultar: false } }, version: 1 } }
       : e.key === 'leitura'
         ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
         : next(e),
@@ -379,5 +381,70 @@ test('a meta de hoje vem escrita ao lado da barra da semana', async ($, on) => {
     props: { title: 'uso-tokens', isFocused: false, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 14 }, view: {} },
   } as any)
   expect((await ui.find({ type: 'Text', text: /meta hoje/ }))?.text).toContain('48% · meta hoje ┃ 70%')
+  await ui.unmount()
+})
+
+test('projeto: nome curto, pasta pessoal vira ~', async () => {
+  expect(nomeProjeto('C:\\Users\\fulano\\Desktop\\site-loja', 'C:/Users/fulano')).toBe('site-loja')
+  expect(nomeProjeto('C:\\Users\\fulano', 'C:/Users/fulano')).toBe('~')
+  expect(nomeProjeto('/home/ana/projetos/app/', '/home/ana')).toBe('app')
+  expect(letraMascara(0)).toBe('A')
+  expect(letraMascara(27)).toBe('AB')
+  const linhaCwd = JSON.stringify({
+    type: 'assistant',
+    timestamp: '2026-11-26T15:00:00Z',
+    sessionId: 's1',
+    cwd: '/home/ana/projetos/app',
+    message: { id: 'x', model: 'claude-sonnet-5-5', usage: { input_tokens: 1, output_tokens: 2 } },
+  })
+  expect(lerPedaco(linhaCwd + '\n', null, 0).registros[0]?.cwd).toBe('/home/ana/projetos/app')
+})
+
+const PROJ = { desde: '2026-11-21', lista: [{ nome: 'site-loja', tokens: 600000 }, { nome: 'canal', tokens: 300000 }, { nome: '~', tokens: 100000 }] }
+
+const comProjetos = (on: any, ocultar: boolean, vista = 'painel') =>
+  on('state.get', (_: unknown, e: any, next: any) =>
+    e.key === 'prefs'
+      ? { value: { value: { shape: 'prefs-3', value: { modo: 'completo', painelFixo: false, idioma: 'pt', ocultar } }, version: 1 } }
+      : e.key === 'leitura'
+        ? { value: { value: { shape: 'leitura-3', value: LEITURA }, version: 1 } }
+        : e.key === 'projetos'
+          ? { value: { value: { shape: 'proj-1', value: PROJ }, version: 1 } }
+          : e.key === 'vista'
+            ? { value: { value: { shape: 'vista-1', value: vista }, version: 1 } }
+            : next(e),
+  )
+
+const PAINEL_30 = {
+  plugin: 'uso-tokens',
+  component: 'Pane',
+  requestId: 'mapa-uso',
+  surface: 'terminal',
+  props: { title: 'uso-tokens', isFocused: true, bodyColumns: 210, placement: 'dock', scroll: { offset: 0, bodyRows: 34 }, view: {} },
+} as any
+
+test('para onde foi a semana: % por projeto, e nomes ocultos para print', async ($, on) => {
+  comProjetos(on, false)
+  const ui = await $.ui.mount(PAINEL_30)
+  expect((await ui.find({ type: 'Text', text: /PARA ONDE FOI A SEMANA/ }))?.text).toContain('por projeto')
+  expect((await ui.find({ type: 'Text', text: /site-loja/ }))?.text).toContain('site-loja')
+  expect((await ui.find({ type: 'Text', text: /60% · 600 mil/ }))?.text).toContain('60%')
+  await ui.unmount()
+})
+
+test('com "ocultar nomes" o painel não mostra o nome do projeto', async ($, on) => {
+  comProjetos(on, true)
+  const ui = await $.ui.mount(PAINEL_30)
+  expect(await ui.find({ type: 'Text', text: /site-loja/ })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /projeto A/ }))?.text).toContain('projeto A')
+  await ui.unmount()
+})
+
+test('a legenda explica a marca da meta e as cores', async ($, on) => {
+  comProjetos(on, false, 'legenda')
+  const ui = await $.ui.mount(PAINEL_30)
+  expect((await ui.find({ type: 'Text', text: /LEGENDA/ }))?.text).toContain('LEGENDA')
+  expect((await ui.find({ type: 'Text', text: /meta de hoje/ }))?.text).toContain('meta de hoje')
+  expect((await ui.find({ type: 'Button', key: 'legenda' }))?.props.label).toBe('← painel')
   await ui.unmount()
 })

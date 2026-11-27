@@ -36,8 +36,10 @@ El idioma sigue el de tu sistema. Para elegir uno: `/uso idioma es` (o `pt`, `en
 | `/uso apagado` | Sin barra, sin consejos, sin preguntas. `/uso` sigue abriendo el panel |
 | `/uso fijar` | El panel se abre solo en cada sesión (otra vez, lo suelta) |
 | `/uso idioma es` | Cambia el idioma: `pt`, `en`, `es` o `auto` |
+| `/uso leyenda` | Abre la leyenda: qué significa cada símbolo, color y número |
+| `/uso ocultar` | Oculta nombres de proyecto, servidor MCP y subagente ("proyecto A", "servidor 1"), útil para capturas. Otra vez, los muestra |
 
-Las mismas opciones están arriba en el panel como botones: teclas `1` completa, `2` solo consejos, `3` apagada, `f` panel fijo, `l` idioma. Tu elección se guarda para las próximas sesiones.
+Las mismas opciones están arriba en el panel como botones: teclas `1` completa, `2` solo consejos, `3` apagada, `f` panel fijo, `l` idioma, `m` ocultar nombres, `h` leyenda. Tu elección se guarda para las próximas sesiones.
 
 ## Qué aparece
 
@@ -52,12 +54,13 @@ consejo · Contexto al 72%: cada mensaje relee todo y gasta más cuota. ¿Tema n
 - "hoy 9% de 15%" es el presupuesto del día: lo que queda de la cuota dividido entre los días laborables hasta el reinicio.
 - Los colores siguen el ritmo. Verde es al ritmo, amarillo es cerca del presupuesto de hoy y rojo es que lo pasaste o que la cuota no va a alcanzar.
 
-**`/uso`** abre el panel, en cuatro partes:
+**`/uso`** abre el panel, en cinco partes:
 
 1. **Tu cuota semanal**: semana, hoy (contra el presupuesto) y la ventana de 5h, con el día y la hora en que se reinicia.
-2. **Contexto**: gráfico turno a turno con una línea en el 70%, qué ocupa la ventana (conversación, herramientas, MCP, memoria) y qué servidores MCP están cargados sin uso.
-3. **Esta sesión**: tokens por turno y por subagente, más una guía rápida de qué modelo usar.
-4. **Últimos 7 días**: tokens por día y por modelo, leídos de los JSONL en `~/.claude/projects`.
+2. **A dónde fue la semana**: cuánto pesó cada proyecto desde que empezó la ventana de la cuota. Es una estimación por tokens, porque Anthropic no informa la cuota por proyecto.
+3. **Contexto**: gráfico turno a turno con una línea en el 70%, qué ocupa la ventana (conversación, herramientas, MCP, memoria) y qué servidores MCP están cargados sin uso.
+4. **Esta sesión**: tokens por turno y por subagente, más una guía rápida de qué modelo usar.
+5. **Últimos 7 días**: tokens por día y por modelo, leídos de los JSONL en `~/.claude/projects`.
 
 ## Consejos en el momento justo
 

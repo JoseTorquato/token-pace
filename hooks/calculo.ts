@@ -11,6 +11,8 @@ export type Registro = {
   dia: string
   sessao: string
   modelo: string
+  /** A pasta em que a sessão trabalhava (o projeto). */
+  cwd: string
   t: Quatro
 }
 
@@ -120,6 +122,7 @@ export function lerPedaco(
       dia: diaLocal(ms),
       sessao: String(d.sessionId ?? ''),
       modelo: nomeModelo(String(m.model ?? '?')),
+      cwd: String(d.cwd ?? ''),
       t: [
         u.input_tokens ?? 0,
         u.output_tokens ?? 0,
@@ -468,4 +471,22 @@ export function graficoContexto(pcts: readonly number[], altura: number, limiar 
 export function cortar(s: string, n: number): string {
   if (n <= 1) return ''
   return s.length > n ? `${s.slice(0, n - 1)}…` : s
+}
+
+// ---------- Projetos ----------
+
+/** O nome curto do projeto: a última pasta do caminho; a pasta pessoal vira "~". */
+export function nomeProjeto(cwd: string, home: string): string {
+  const limpa = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '')
+  const c = limpa(cwd)
+  if (c === '') return '?'
+  if (home !== '' && c.toLowerCase() === limpa(home).toLowerCase()) return '~'
+  const partes = c.split('/').filter(Boolean)
+  return partes[partes.length - 1] ?? c
+}
+
+/** A, B, … Z, AA, AB… para esconder nomes num print. */
+export function letraMascara(i: number): string {
+  const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  return i < 26 ? (letras[i] ?? '?') : `${letras[Math.floor(i / 26) - 1] ?? '?'}${letras[i % 26] ?? '?'}`
 }

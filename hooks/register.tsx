@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { Contexto, DiaUso, Etapa, Leitura, Modo, PontoCtx, Prefs, Subagente } from '../types'
+import type { Contexto, DiaUso, Etapa, Leitura, Modo, PontoCtx, Prefs, Projetos, Subagente, Vista } from '../types'
 import {
   avaliarTarefa,
   corContexto,
@@ -18,9 +18,11 @@ import {
   horaLocal,
   idioma,
   lerPedaco,
+  letraMascara,
   meioDia,
   nomeCategoria,
   nomeModelo,
+  nomeProjeto,
   orcamentoDoDia,
   pesados,
   preverFim,
@@ -48,8 +50,10 @@ const semanaA = atom({ plugin: 'uso-tokens', key: 'semana' } as const, [], { sha
 const contextoA = atom({ plugin: 'uso-tokens', key: 'contexto' } as const, null, { shape: 'contexto-1' })
 const dicaA = atom({ plugin: 'uso-tokens', key: 'dica' } as const, null, { shape: 'dica-1' })
 const historicoA = atom({ plugin: 'uso-tokens', key: 'historico' } as const, [], { shape: 'hist-1' })
-const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false, idioma: 'auto' }
-const prefsA = atom({ plugin: 'uso-tokens', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-2' })
+const PREFS_PADRAO: Prefs = { modo: 'completo', painelFixo: false, idioma: 'auto', ocultar: false }
+const prefsA = atom({ plugin: 'uso-tokens', key: 'prefs' } as const, PREFS_PADRAO, { shape: 'prefs-3' })
+const projetosA = atom({ plugin: 'uso-tokens', key: 'projetos' } as const, { desde: '', lista: [] }, { shape: 'proj-1' })
+const vistaA = atom({ plugin: 'uso-tokens', key: 'vista' } as const, 'painel' as Vista, { shape: 'vista-1' })
 
 /** O que a pessoa pode digitar depois de /uso, nos três idiomas. */
 const MODOS: Record<string, Modo> = {
@@ -74,13 +78,17 @@ const FIXAR = ['fixar', 'fixo', 'pin', 'fijar']
 const SOLTAR = ['soltar', 'unpin']
 const PALAVRA_IDIOMA = ['idioma', 'language', 'lang', 'lingua', 'língua']
 const AJUDA = ['ajuda', 'help', 'ayuda', '?']
+const LEGENDA = ['legenda', 'legend', 'leyenda']
+const OCULTAR = ['ocultar', 'hide', 'mask', 'mascarar', 'esconder', 'mostrar', 'show']
 
 /** O índice incremental dos JSONL, guardado em $.store entre sessões. */
 type Indice = {
-  v: 1
+  v: 2
   arquivos: Record<string, { off: number; id: string | null; visto: string }>
   dias: Record<string, Record<string, Quatro>>
   sessoes: Record<string, { dia: string; modelos: Record<string, Quatro> }>
+  /** Por dia, os tokens (sem cache lido) de cada projeto. */
+  projetos: Record<string, Record<string, number>>
 }
 
 /** O ponto de partida do dia e as dicas já dadas por dia/janela. */
@@ -111,6 +119,8 @@ const est = {
   trocaPendente: false,
   trocaTurno: null as string | null,
   ultimaPergunta: 0,
+  /** Início da janela semanal da cota (ms), quando a API já informou. */
+  inicioJanela: null as number | null,
 }
 
 /** Põe em uso o idioma escolhido (ou o do sistema, em "auto"). */
@@ -124,16 +134,20 @@ async function usarIdioma($: EngineInterface): Promise<Prefs> {
   return p
 }
 
+async function pastaPessoal($: EngineInterface): Promise<string> {
+  return ((await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '').replace(/\\/g, '/')
+}
+
 async function raizProjetos($: EngineInterface): Promise<string> {
   const config = await $.env.get('CLAUDE_CONFIG_DIR')
   if (config) return `${config.replace(/\\/g, '/').replace(/\/$/, '')}/projects`
-  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '~'
-  return `${home.replace(/\\/g, '/')}/.claude/projects`
+  return `${(await pastaPessoal($)) || '~'}/.claude/projects`
 }
 
 async function lerIndice($: EngineInterface): Promise<Indice> {
   const v = (await $.store.get('indice')) as Indice | undefined
-  return v && v.v === 1 ? v : { v: 1, arquivos: {}, dias: {}, sessoes: {} }
+  // A versão 1 não guardava o projeto: relê tudo uma vez.
+  return v && v.v === 2 ? v : { v: 2, arquivos: {}, dias: {}, sessoes: {}, projetos: {} }
 }
 
 async function lerDiario($: EngineInterface, hoje: string): Promise<Diario> {
@@ -153,7 +167,7 @@ async function lerPrefs($: EngineInterface): Promise<Prefs> {
   const v = (await $.store.get('prefs')) as Partial<Prefs> | undefined
   const modo = v?.modo && Object.values(MODOS).includes(v.modo) ? v.modo : PREFS_PADRAO.modo
   const escolhido = v?.idioma ? idiomaDoArgumento(v.idioma) : null
-  return { modo, painelFixo: v?.painelFixo === true, idioma: escolhido ?? 'auto' }
+  return { modo, painelFixo: v?.painelFixo === true, idioma: escolhido ?? 'auto', ocultar: v?.ocultar === true }
 }
 
 async function mudarPrefs($: EngineInterface, muda: (p: Prefs) => Prefs): Promise<Prefs> {
@@ -173,7 +187,7 @@ async function abrirPainel($: EngineInterface) {
 
 async function listarArquivos($: EngineInterface, desdeMs: number) {
   const raiz = await raizProjetos($)
-  const achados: { caminho: string; tamanho: number }[] = []
+  const achados: { caminho: string; tamanho: number; pasta: string }[] = []
   const projetos = await $.fs.list(raiz).catch(() => [])
   for (const proj of projetos) {
     if (proj.kind !== 'dir') continue
@@ -181,11 +195,11 @@ async function listarArquivos($: EngineInterface, desdeMs: number) {
     const itens = await $.fs.list(pasta).catch(() => [])
     for (const it of itens) {
       if (it.kind !== 'file' || !it.name.endsWith('.jsonl') || it.mtimeMs < desdeMs) continue
-      achados.push({ caminho: `${pasta}/${it.name}`, tamanho: it.size })
+      achados.push({ caminho: `${pasta}/${it.name}`, tamanho: it.size, pasta: proj.name })
       const sub = `${pasta}/${it.name.slice(0, -6)}/subagents`
       for (const s of await $.fs.list(sub).catch(() => [])) {
         if (s.kind === 'file' && s.name.endsWith('.jsonl') && s.mtimeMs >= desdeMs) {
-          achados.push({ caminho: `${sub}/${s.name}`, tamanho: s.size })
+          achados.push({ caminho: `${sub}/${s.name}`, tamanho: s.size, pasta: proj.name })
         }
       }
     }
@@ -193,7 +207,9 @@ async function listarArquivos($: EngineInterface, desdeMs: number) {
   return achados
 }
 
-function somar(indice: Indice, r: Registro) {
+function somar(indice: Indice, r: Registro, projeto: string) {
+  const porProjeto = (indice.projetos[r.dia] ??= {})
+  porProjeto[projeto] = (porProjeto[projeto] ?? 0) + pesados(r.t)
   const dia = (indice.dias[r.dia] ??= {})
   const q = (dia[r.modelo] ??= [0, 0, 0, 0])
   const s = (indice.sessoes[r.sessao] ??= { dia: r.dia, modelos: {} })
@@ -206,6 +222,7 @@ function somar(indice: Indice, r: Registro) {
 function podar(indice: Indice, agora: number) {
   const corte = diaLocal(agora - GUARDA_DIAS * DIA_MS)
   for (const d of Object.keys(indice.dias)) if (d < corte) delete indice.dias[d]
+  for (const d of Object.keys(indice.projetos)) if (d < corte) delete indice.projetos[d]
   for (const [k, s] of Object.entries(indice.sessoes)) if (s.dia < corte) delete indice.sessoes[k]
   for (const [k, a] of Object.entries(indice.arquivos)) if (a.visto < corte) delete indice.arquivos[k]
 }
@@ -218,6 +235,7 @@ async function varrer($: EngineInterface) {
     const desde = agora - cfg.diasHistorico * DIA_MS
     const indice = await lerIndice($)
     const hoje = diaLocal(agora)
+    const home = await pastaPessoal($)
     const fila = (await listarArquivos($, desde)).filter(
       a => !indice.arquivos[a.caminho] || a.tamanho !== indice.arquivos[a.caminho]?.off,
     )
@@ -230,7 +248,7 @@ async function varrer($: EngineInterface) {
         const pedido = Math.min(PEDACO, arq.tamanho - pos.off)
         const texto = await $.fs.read(arq.caminho, { offset: pos.off, length: pedido })
         const r = lerPedaco(String(texto), pos.id, desde)
-        for (const reg of r.registros) somar(indice, reg)
+        for (const reg of r.registros) somar(indice, reg, reg.cwd ? nomeProjeto(reg.cwd, home) : arq.pasta)
         pos.id = r.ultimoId
         if (r.consumido > 0) pos.off += r.consumido
         else if (pedido === PEDACO) pos.off += pedido // linha gigante (saída de ferramenta): pula
@@ -261,6 +279,17 @@ async function publicarSemana($: EngineInterface, indice: Indice, agora: number)
     dias.push({ dia, porModelo })
   }
   await update($, semanaA, () => dias)
+
+  // Para onde foi a semana: desde o início da janela da cota (ou os últimos 7 dias).
+  const desde = diaLocal(est.inicioJanela ?? agora - 6 * DIA_MS)
+  const soma = new Map<string, number>()
+  for (const [dia, porProjeto] of Object.entries(indice.projetos)) {
+    if (dia < desde) continue
+    for (const [nome, n] of Object.entries(porProjeto)) soma.set(nome, (soma.get(nome) ?? 0) + n)
+  }
+  const lista = [...soma.entries()].map(([nome, tokens]) => ({ nome, tokens })).sort((a, b) => b.tokens - a.tokens)
+  const projetos: Projetos = { desde, lista }
+  await update($, projetosA, () => projetos)
 }
 
 // ---------- 2. Leitura ao vivo: contexto, cota, orçamento do dia ----------
@@ -282,6 +311,7 @@ async function atualizarAoVivo($: EngineInterface): Promise<Leitura> {
     }
     const reset = semana.resetsAt ? Date.parse(semana.resetsAt) : NaN
     if (Number.isFinite(reset)) {
+      est.inicioJanela = reset - 7 * DIA_MS
       const o = orcamentoDoDia(diario.inicioPct, agora, reset, cfg.fimDeSemana)
       orcamentoHoje = o.orcamento
       diasUteis = o.dias
@@ -518,6 +548,18 @@ export const register: Register = (on, options) => {
       await mudarPrefs($, p => ({ ...p, idioma: escolhido }))
       return { text: escolhido === 'auto' ? T().idiomaAuto : T().idiomaDefinido }
     }
+    if (LEGENDA.includes(primeira)) {
+      await update($, vistaA, () => 'legenda' as Vista)
+      await abrirPainel($)
+      return { text: T().tituloLegenda }
+    }
+    if (OCULTAR.includes(primeira)) {
+      const p = await mudarPrefs($, atual => ({
+        ...atual,
+        ocultar: primeira === 'mostrar' || primeira === 'show' ? false : !atual.ocultar,
+      }))
+      return { text: p.ocultar ? T().nomesOcultos : T().nomesVisiveis }
+    }
     if (FIXAR.includes(primeira) || SOLTAR.includes(primeira)) {
       const p = await mudarPrefs($, atual => ({ ...atual, painelFixo: SOLTAR.includes(primeira) ? false : !atual.painelFixo }))
       if (p.painelFixo) await abrirPainel($)
@@ -683,6 +725,17 @@ export const register: Register = (on, options) => {
     const subs = await read($, subagentesA)
     const semana = await read($, semanaA)
     const historico = await read($, historicoA)
+    const projetos = await read($, projetosA)
+    const vista = await read($, vistaA)
+    // Para print: nomes de projeto, servidor MCP e subagente viram letras e números.
+    const nomeVisivel = (tipo: 'projeto' | 'servidor' | 'subagente', nome: string, i: number) =>
+      !prefs.ocultar
+        ? nome
+        : tipo === 'projeto'
+          ? t.mascaraProjeto(letraMascara(i))
+          : tipo === 'servidor'
+            ? t.mascaraServidor(i + 1)
+            : t.mascaraSubagente(i + 1)
 
     // Larguras fixas: rótulo | barra | valor. Terminal largo vira duas colunas.
     const cols = Math.max(40, e.props.bodyColumns ?? 80)
@@ -835,13 +888,13 @@ export const register: Register = (on, options) => {
       if (mcp.length > 0 && resta >= 3) {
         const n = Math.min(4, mcp.length, resta - 1)
         itens.push(<Text dimColor>{t.mcpCarregado}</Text>)
-        mcp.slice(0, n).forEach(m =>
+        mcp.slice(0, n).forEach((m, i) =>
           itens.push(
             <Box key={`mcp-${m.servidor}`} flexDirection="row">
               <Box width={ROT} flexShrink={0}>
                 <Text color={m.usado ? 'success' : 'warning'}>{m.usado ? t.usado : t.semUso}</Text>
               </Box>
-              <Text>{cortar(`${m.servidor} · ${fmt(m.tokens)}`, dentro - ROT)}</Text>
+              <Text>{cortar(`${nomeVisivel('servidor', m.servidor, i)} · ${fmt(m.tokens)}`, dentro - ROT)}</Text>
             </Box>,
           ),
         )
@@ -872,10 +925,10 @@ export const register: Register = (on, options) => {
       if (comSubs) {
         const maxSub = Math.max(1, ...subs.map(s => s.tokens))
         itens.push(<Text dimColor>{t.subagentes}</Text>)
-        subs.slice(-nSubs).forEach(s =>
+        subs.slice(-nSubs).forEach((s, i) =>
           itens.push(
             linha(
-              s.rotulo,
+              nomeVisivel('subagente', s.rotulo, i),
               segmentosBarra((s.tokens / maxSub) * 100, null, W).map(g => (
                 <Text {...corDoSegmento(g, corModelo(s.modelo))}>{g.t}</Text>
               )),
@@ -949,6 +1002,48 @@ export const register: Register = (on, options) => {
       return card(t.tituloDias, 'suggestion', itens)
     }
 
+    // --- Para onde foi a semana (por projeto) ---
+    const montarProjetos = (max: number) => {
+      const itens: RenderChildren[] = []
+      const total = projetos.lista.reduce((n, p) => n + p.tokens, 0)
+      if (total === 0) {
+        itens.push(<Text dimColor>{t.semProjetos}</Text>)
+      } else {
+        const n = Math.max(1, Math.min(5, max - 2, projetos.lista.length))
+        const topo = projetos.lista.slice(0, projetos.lista.length > n ? n - 1 : n)
+        const resto = projetos.lista.slice(topo.length).reduce((s, p) => s + p.tokens, 0)
+        const linhas = [...topo.map((p, i) => ({ nome: nomeVisivel('projeto', p.nome, i), tokens: p.tokens }))]
+        if (resto > 0) linhas.push({ nome: t.outros, tokens: resto })
+        const maior = Math.max(1, ...linhas.map(p => p.tokens))
+        linhas.forEach(p =>
+          itens.push(
+            linha(p.nome, barraEl((p.tokens / maior) * 100, 'merged'), `${Math.round((p.tokens / total) * 100)}% · ${fmt(p.tokens)}`),
+          ),
+        )
+        const desde = projetos.desde ? diaDaSemana(meioDia(projetos.desde)) : ''
+        itens.push(<Text dimColor>{cortar(t.notaProjetos(desde), dentro)}</Text>)
+      }
+      return { el: card(t.tituloProjetos, 'merged', itens), alt: MOLDURA + itens.length }
+    }
+
+    // --- Legenda ---
+    const cardLegenda = card(t.tituloLegenda, 'text', [
+      ...t.legenda.map(([simbolo, cor, texto], i) => (
+        <Box key={`leg${i}`} flexDirection="row">
+          <Box width={8} flexShrink={0}>
+            <Text color={cor === 'dim' ? undefined : cor} dimColor={cor === 'dim'}>
+              {simbolo}
+            </Text>
+          </Box>
+          <Text>{cortar(texto, cols - 14)}</Text>
+        </Box>
+      )),
+      <Text key="leg-vazio"> </Text>,
+      <Text key="leg-teclas" dimColor>
+        {cortar(t.legendaTeclas, cols - 6)}
+      </Text>,
+    ])
+
     const opcao = (m: Modo, rotulo: string, tecla: string) => (
       <Button
         key={`modo-${m}`}
@@ -983,13 +1078,41 @@ export const register: Register = (on, options) => {
           label={`${t.idiomaBotao}: ${idioma().toUpperCase()}${prefs.idioma === 'auto' ? ' (auto)' : ''}`}
           onPress={() => mudarPrefs($, p => ({ ...p, idioma: PROXIMO[idioma()] }))}
         />
+        <Text dimColor>│</Text>
+        <Button
+          key="ocultar"
+          plain
+          hotkey="m"
+          dimColor={!prefs.ocultar}
+          label={`${prefs.ocultar ? '■' : '□'} ${t.botaoOcultar}`}
+          onPress={() => mudarPrefs($, p => ({ ...p, ocultar: !p.ocultar }))}
+        />
+        <Text dimColor>│</Text>
+        <Button
+          key="legenda"
+          plain
+          hotkey="h"
+          label={vista === 'legenda' ? t.botaoVoltar : t.botaoLegenda}
+          onPress={() => update($, vistaA, v => (v === 'legenda' ? 'painel' : 'legenda'))}
+        />
       </Box>
     )
 
+    if (vista === 'legenda') {
+      return (
+        <Box flexDirection="column">
+          {controles}
+          <Box width={cols}>{cardLegenda}</Box>
+        </Box>
+      )
+    }
+
     if (duas) {
       // Esquerda: cota + sessão. Direita: contexto + 7 dias (se couber).
-      const restoEsq = R - altSemana - MOLDURA
-      const sessao = restoEsq >= 2 ? montarSessao(restoEsq) : null
+      let restoEsq = R - altSemana
+      const proj = restoEsq - MOLDURA >= 3 ? montarProjetos(restoEsq - MOLDURA - 5) : null
+      restoEsq -= proj?.alt ?? 0
+      const sessao = restoEsq - MOLDURA >= 2 ? montarSessao(restoEsq - MOLDURA) : null
       const temDias = R - ALT_DIAS - MOLDURA >= 9
       const contexto = montarContexto(R - (temDias ? ALT_DIAS : 0) - MOLDURA)
       return (
@@ -998,6 +1121,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="row" gap={1}>
             <Box flexDirection="column" width={colW}>
               {cardSemana}
+              {proj?.el ?? null}
               {sessao?.el ?? null}
             </Box>
             <Box flexDirection="column" width={colW}>
@@ -1011,6 +1135,8 @@ export const register: Register = (on, options) => {
 
     // Uma coluna: cota, contexto, sessão e 7 dias, na ordem, até acabar a altura.
     let resta = R - altSemana
+    const proj = resta - MOLDURA >= 3 ? montarProjetos(Math.min(7, resta - MOLDURA)) : null
+    resta -= proj?.alt ?? 0
     const contexto = resta - MOLDURA >= 4 ? montarContexto(Math.min(14, resta - MOLDURA)) : null
     resta -= contexto?.alt ?? 0
     const sessao = resta - MOLDURA >= 2 ? montarSessao(Math.min(8, resta - MOLDURA)) : null
@@ -1019,6 +1145,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         {controles}
         {cardSemana}
+        {proj?.el ?? null}
         {contexto?.el ?? null}
         {sessao?.el ?? null}
         {resta >= ALT_DIAS ? montarDias() : null}

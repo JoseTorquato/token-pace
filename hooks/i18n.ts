@@ -51,6 +51,23 @@ type Dicionario = {
   diasTrabalho: (n: number) => string
   legendaMarca: (pct: string) => string
   metaHoje: (pct: string) => string
+  // para onde foi a semana
+  tituloProjetos: string
+  outros: string
+  notaProjetos: (desde: string) => string
+  semProjetos: string
+  mascaraProjeto: (letra: string) => string
+  mascaraServidor: (n: number) => string
+  mascaraSubagente: (n: number) => string
+  // legenda
+  tituloLegenda: string
+  legenda: readonly (readonly [string, string, string])[]
+  legendaTeclas: string
+  botaoLegenda: string
+  botaoVoltar: string
+  botaoOcultar: string
+  nomesOcultos: string
+  nomesVisiveis: string
   graficoEmBreve: string
   legendaGrafico: string
   mcpCarregado: string
@@ -148,6 +165,35 @@ const pt: Dicionario = {
   diasTrabalho: n => ` · ${n} dia${n === 1 ? '' : 's'} de trabalho até lá`,
   legendaMarca: p => `┃ na barra = até onde a semana pode ir hoje (${p})`,
   metaHoje: p => `meta hoje ┃ ${p}`,
+  tituloProjetos: 'PARA ONDE FOI A SEMANA · por projeto',
+  outros: 'outros',
+  notaProjetos: d => `% dos tokens desde ${d} (estimativa: a cota não vem por projeto)`,
+  semProjetos: 'Lendo o histórico em segundo plano…',
+  mascaraProjeto: l => `projeto ${l}`,
+  mascaraServidor: n => `servidor ${n}`,
+  mascaraSubagente: n => `subagente ${n}`,
+  tituloLegenda: 'LEGENDA · o que cada coisa quer dizer',
+  legenda: [
+    ['┃', 'text', 'meta de hoje: até onde a semana pode ir no fim do dia para a cota durar até o reset'],
+    ['█', 'success', 'verde: no ritmo · contexto abaixo de 50%'],
+    ['█', 'warning', 'amarelo: perto do orçamento do dia · contexto entre 50% e 70%'],
+    ['█', 'error', 'vermelho: passou do orçamento ou a cota vai faltar · contexto acima de 70%'],
+    ['hoje', 'dim', '"hoje 4% de 15%": quanto da semana você gastou hoje, contra o orçamento do dia'],
+    ['5h', 'dim', 'a janela de 5 horas do plano e a hora em que ela libera'],
+    ['▁▃▅▇', 'success', 'gráfico do contexto: uma coluna por turno; a linha ── marca 70%'],
+    ['✓ ○', 'warning', 'servidor MCP usado nesta sessão (✓) ou carregado sem uso (○), pesando em toda mensagem'],
+    ['■', 'claude', 'opus'],
+    ['■', 'suggestion', 'sonnet'],
+    ['■', 'success', 'haiku'],
+    ['tokens', 'dim', 'entrada + saída + cache escrito; o cache lido fica de fora (é barato)'],
+    ['%', 'dim', '"por projeto" é estimativa pelos tokens: a Anthropic não informa a cota por projeto'],
+  ],
+  legendaTeclas: 'teclas: 1 2 3 modo da barra · f painel fixo · l idioma · m ocultar nomes · h legenda',
+  botaoLegenda: '? legenda',
+  botaoVoltar: '← painel',
+  botaoOcultar: 'ocultar nomes',
+  nomesOcultos: 'Nomes ocultos: projetos, servidores MCP e subagentes viram "projeto A", "servidor 1"… Bom para print. /uso ocultar de novo mostra.',
+  nomesVisiveis: 'Nomes visíveis de novo.',
   graficoEmBreve: 'O gráfico turno a turno aparece a partir da próxima resposta.',
   legendaGrafico: '     cada coluna é um turno · passou dos 70%: /compact ou sessão nova',
   mcpCarregado: 'MCP carregado (pesa em toda mensagem):',
@@ -188,7 +234,7 @@ const pt: Dicionario = {
   modoDicas: 'Só dicas: a linha aparece apenas quando há algo a dizer.',
   modoDesligado: 'Desligado: sem barra, sem dicas e sem perguntas. O /uso continua abrindo o painel.',
   ajuda:
-    'Como usar: /uso abre ou fecha o painel · /uso completo · /uso dicas · /uso desligado · /uso fixar (painel abre sozinho em toda sessão) · /uso idioma pt|en|es|auto.',
+    'Como usar: /uso abre ou fecha o painel · /uso completo · /uso dicas · /uso desligado · /uso fixar (painel abre sozinho em toda sessão) · /uso idioma pt|en|es|auto · /uso legenda · /uso ocultar.',
   fixo: 'Painel fixo: abre sozinho em toda sessão. Para soltar: /uso fixar de novo.',
   solto: 'Painel solto: só abre com /uso.',
   fechado: 'Painel fechado. /uso abre de novo.',
@@ -264,6 +310,35 @@ const en: Dicionario = {
   diasTrabalho: n => ` · ${n} workday${n === 1 ? '' : 's'} left`,
   legendaMarca: p => `┃ on the bar = how far the week can go today (${p})`,
   metaHoje: p => `today's cap ┃ ${p}`,
+  tituloProjetos: 'WHERE THE WEEK WENT · by project',
+  outros: 'others',
+  notaProjetos: d => `% of tokens since ${d} (estimate: the quota is not reported per project)`,
+  semProjetos: 'Reading history in the background…',
+  mascaraProjeto: l => `project ${l}`,
+  mascaraServidor: n => `server ${n}`,
+  mascaraSubagente: n => `subagent ${n}`,
+  tituloLegenda: 'LEGEND · what everything means',
+  legenda: [
+    ['┃', 'text', "today's cap: how far the week can go by the end of the day for the quota to last until the reset"],
+    ['█', 'success', 'green: on pace · context under 50%'],
+    ['█', 'warning', "yellow: close to today's budget · context between 50% and 70%"],
+    ['█', 'error', 'red: over budget or the quota will run out · context over 70%'],
+    ['today', 'dim', '"today 4% of 15%": how much of the week you used today, against the daily budget'],
+    ['5h', 'dim', "the plan's 5-hour window and the time it frees up"],
+    ['▁▃▅▇', 'success', 'context chart: one column per turn; the ── line marks 70%'],
+    ['✓ ○', 'warning', 'MCP server used this session (✓) or loaded but unused (○), weighing on every message'],
+    ['■', 'claude', 'opus'],
+    ['■', 'suggestion', 'sonnet'],
+    ['■', 'success', 'haiku'],
+    ['tokens', 'dim', 'input + output + cache writes; cache reads are left out (they are cheap)'],
+    ['%', 'dim', '"by project" is an estimate from tokens: Anthropic does not report the quota per project'],
+  ],
+  legendaTeclas: 'keys: 1 2 3 bar mode · f pinned panel · l language · m hide names · h legend',
+  botaoLegenda: '? legend',
+  botaoVoltar: '← panel',
+  botaoOcultar: 'hide names',
+  nomesOcultos: 'Names hidden: projects, MCP servers and subagents become "project A", "server 1"… Good for screenshots. /uso hide again shows them.',
+  nomesVisiveis: 'Names visible again.',
   graficoEmBreve: 'The turn-by-turn chart shows up from the next response.',
   legendaGrafico: '     each column is a turn · past 70%: /compact or a new session',
   mcpCarregado: 'Loaded MCP (weighs on every message):',
@@ -304,7 +379,7 @@ const en: Dicionario = {
   modoDicas: 'Tips only: the line shows up only when there is something to say.',
   modoDesligado: 'Off: no bar, no tips, no questions. /uso still opens the panel.',
   ajuda:
-    'How to use: /uso opens or closes the panel · /uso full · /uso tips · /uso off · /uso pin (panel opens by itself every session) · /uso language pt|en|es|auto.',
+    'How to use: /uso opens or closes the panel · /uso full · /uso tips · /uso off · /uso pin (panel opens by itself every session) · /uso language pt|en|es|auto · /uso legend · /uso hide.',
   fixo: 'Panel pinned: it opens by itself every session. To unpin: /uso pin again.',
   solto: 'Panel unpinned: it only opens with /uso.',
   fechado: 'Panel closed. /uso opens it again.',
@@ -380,6 +455,35 @@ const es: Dicionario = {
   diasTrabalho: n => ` · ${n} día${n === 1 ? '' : 's'} laborable${n === 1 ? '' : 's'} hasta entonces`,
   legendaMarca: p => `┃ en la barra = hasta dónde puede llegar la semana hoy (${p})`,
   metaHoje: p => `meta hoy ┃ ${p}`,
+  tituloProjetos: 'A DÓNDE FUE LA SEMANA · por proyecto',
+  outros: 'otros',
+  notaProjetos: d => `% de los tokens desde ${d} (estimación: la cuota no viene por proyecto)`,
+  semProjetos: 'Leyendo el historial en segundo plano…',
+  mascaraProjeto: l => `proyecto ${l}`,
+  mascaraServidor: n => `servidor ${n}`,
+  mascaraSubagente: n => `subagente ${n}`,
+  tituloLegenda: 'LEYENDA · qué significa cada cosa',
+  legenda: [
+    ['┃', 'text', 'meta de hoy: hasta dónde puede llegar la semana al final del día para que la cuota dure hasta el reinicio'],
+    ['█', 'success', 'verde: al ritmo · contexto bajo el 50%'],
+    ['█', 'warning', 'amarillo: cerca del presupuesto de hoy · contexto entre 50% y 70%'],
+    ['█', 'error', 'rojo: pasaste el presupuesto o la cuota no alcanza · contexto sobre el 70%'],
+    ['hoy', 'dim', '"hoy 4% de 15%": cuánto de la semana gastaste hoy, contra el presupuesto del día'],
+    ['5h', 'dim', 'la ventana de 5 horas del plan y la hora en que se libera'],
+    ['▁▃▅▇', 'success', 'gráfico del contexto: una columna por turno; la línea ── marca el 70%'],
+    ['✓ ○', 'warning', 'servidor MCP usado en esta sesión (✓) o cargado sin uso (○), pesando en cada mensaje'],
+    ['■', 'claude', 'opus'],
+    ['■', 'suggestion', 'sonnet'],
+    ['■', 'success', 'haiku'],
+    ['tokens', 'dim', 'entrada + salida + caché escrita; la caché leída queda fuera (es barata)'],
+    ['%', 'dim', '"por proyecto" es una estimación por tokens: Anthropic no informa la cuota por proyecto'],
+  ],
+  legendaTeclas: 'teclas: 1 2 3 modo de la barra · f panel fijo · l idioma · m ocultar nombres · h leyenda',
+  botaoLegenda: '? leyenda',
+  botaoVoltar: '← panel',
+  botaoOcultar: 'ocultar nombres',
+  nomesOcultos: 'Nombres ocultos: proyectos, servidores MCP y subagentes pasan a "proyecto A", "servidor 1"… Bueno para capturas. /uso ocultar otra vez los muestra.',
+  nomesVisiveis: 'Nombres visibles otra vez.',
   graficoEmBreve: 'El gráfico turno a turno aparece desde la próxima respuesta.',
   legendaGrafico: '     cada columna es un turno · pasado el 70%: /compact o sesión nueva',
   mcpCarregado: 'MCP cargado (pesa en cada mensaje):',
@@ -420,7 +524,7 @@ const es: Dicionario = {
   modoDicas: 'Solo consejos: la línea aparece solo cuando hay algo que decir.',
   modoDesligado: 'Apagado: sin barra, sin consejos y sin preguntas. /uso sigue abriendo el panel.',
   ajuda:
-    'Cómo usar: /uso abre o cierra el panel · /uso completo · /uso consejos · /uso apagado · /uso fijar (el panel se abre solo en cada sesión) · /uso idioma pt|en|es|auto.',
+    'Cómo usar: /uso abre o cierra el panel · /uso completo · /uso consejos · /uso apagado · /uso fijar (el panel se abre solo en cada sesión) · /uso idioma pt|en|es|auto · /uso leyenda · /uso ocultar.',
   fixo: 'Panel fijo: se abre solo en cada sesión. Para soltarlo: /uso fijar otra vez.',
   solto: 'Panel suelto: solo se abre con /uso.',
   fechado: 'Panel cerrado. /uso lo abre otra vez.',

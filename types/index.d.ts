@@ -58,7 +58,13 @@ export type Dica = { texto: string; nivel: 'info' | 'alerta' }
 export type Modo = 'completo' | 'dicas' | 'desligado'
 /** 'auto' segue o idioma do sistema. */
 export type IdiomaEscolhido = 'auto' | 'pt' | 'en' | 'es'
-export type Prefs = { modo: Modo; painelFixo: boolean; idioma: IdiomaEscolhido }
+export type Prefs = { modo: Modo; painelFixo: boolean; idioma: IdiomaEscolhido; ocultar: boolean }
+
+/** Quanto cada projeto pesou na janela da cota (tokens sem cache lido). */
+export type Projetos = { desde: string; lista: { nome: string; tokens: number }[] }
+
+/** O que o painel mostra: os cartões ou a legenda. */
+export type Vista = 'painel' | 'legenda'
 
 declare module 'claude-code' {
   interface PluginState {
@@ -71,6 +77,8 @@ declare module 'claude-code' {
       dica: Shaped<Dica | null>
       historico: Shaped<PontoCtx[]>
       prefs: Shaped<Prefs>
+      projetos: Shaped<Projetos>
+      vista: Shaped<Vista>
     }
   }
 }

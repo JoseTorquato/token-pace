@@ -36,8 +36,10 @@ The language follows your system's. To pick one: `/uso language en` (or `pt`, `e
 | `/uso off` | No bar, no tips, no questions. `/uso` still opens the panel |
 | `/uso pin` | The panel opens by itself every session (again, unpins) |
 | `/uso language en` | Changes the language: `pt`, `en`, `es` or `auto` |
+| `/uso legend` | Opens the legend: what every symbol, color and number means |
+| `/uso hide` | Hides project, MCP server and subagent names ("project A", "server 1"), handy for screenshots. Again, shows them |
 
-The same options sit at the top of the panel as buttons: keys `1` full, `2` tips only, `3` off, `f` pinned panel, `l` language. Your choice is kept for the next sessions.
+The same options sit at the top of the panel as buttons: keys `1` full, `2` tips only, `3` off, `f` pinned panel, `l` language, `m` hide names, `h` legend. Your choice is kept for the next sessions.
 
 ## What you see
 
@@ -52,12 +54,13 @@ tip · Context at 72%: every message re-reads it all and costs more quota. New t
 - "today 9% of 15%" is the daily budget: what's left of the quota divided by the workdays until the reset.
 - Colors follow the pace. Green means on pace, yellow means close to today's budget, and red means over it or the quota will run out.
 
-**`/uso`** opens the panel, in four parts:
+**`/uso`** opens the panel, in five parts:
 
 1. **Your weekly quota**: week, today (against the budget) and the 5-hour window, with the day and time the quota resets.
-2. **Context**: turn-by-turn chart with a line at 70%, what fills the window (messages, tools, MCP, memory) and which MCP servers are loaded but unused.
-3. **This session**: tokens per turn and per subagent, plus a quick guide on which model to use.
-4. **Last 7 days**: tokens per day and per model, read from the JSONL files in `~/.claude/projects`.
+2. **Where the week went**: how much each project weighed since the quota window started. It's an estimate from tokens, since Anthropic doesn't report the quota per project.
+3. **Context**: turn-by-turn chart with a line at 70%, what fills the window (messages, tools, MCP, memory) and which MCP servers are loaded but unused.
+4. **This session**: tokens per turn and per subagent, plus a quick guide on which model to use.
+5. **Last 7 days**: tokens per day and per model, read from the JSONL files in `~/.claude/projects`.
 
 ## Tips at the right time
 
